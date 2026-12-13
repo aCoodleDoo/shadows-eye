@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Shadow's eye</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #0b0d12; color: #eef0f4; display: grid; place-items: center; min-height: 100vh; }
+  main { max-width: 440px; padding: 24px; text-align: center; }
+  input { font: inherit; width: 100%; padding: 10px; border-radius: 10px; border: 1px solid #2a303c; background: #181c24; color: inherit; box-sizing: border-box; }
+  #qr { background: #fff; padding: 14px; border-radius: 14px; display: inline-block; margin: 18px 0; }
+  small { color: #9aa2b2; }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+</head>
+<body>
+<main>
+  <h1>Install Shadow's eye</h1>
+  <p><b>Milestone 1 (email):</b> paste the Apps Script web app URL and the secret you set in it. <b>Full build:</b> type the SHADOW_KEY from the server instead. Then scan the code with the R1.</p>
+  <input id="m" placeholder="Apps Script URL (https://script.google.com/macros/s/…/exec)" autocomplete="off"><br><br>
+  <input id="s" placeholder="Secret (SHADOW_SECRET in the script)" autocomplete="off"><br><br>
+  <input id="k" placeholder="SHADOW_KEY (full build only)" autocomplete="off">
+  <div id="qr"></div>
+  <p><small id="u"></small></p>
+  <p><small>The link holds the key, so treat this code like a password. Bump v= to make the R1 fetch a new version.</small></p>
+</main>
+<script>
+{
+  const m = document.getElementById('m'), s = document.getElementById('s');
+  const base = location.origin + location.pathname.replace(/install\.html$/, '');
+  const k = document.getElementById('k'), box = document.getElementById('qr'), u = document.getElementById('u');
+  const draw = () => {
+    const url = base + '?v=' + Date.now().toString(36) + (k.value ? '&k=' + encodeURIComponent(k.value) : '') + (m.value ? '&mail=' + encodeURIComponent(m.value.trim()) : '') + (s.value ? '&ms=' + encodeURIComponent(s.value) : '');
+    const data = JSON.stringify({ title: "Shadow's eye", url, description: "Shadow's eye: press for a photo, hold to talk.", iconUrl: base + 'icon.png', themeColor: '#000000' });
+    const q = qrcode(0, 'M'); q.addData(data); q.make(); box.innerHTML = q.createSvgTag({ cellSize: 5, margin: 0 });
+    u.textContent = url.replace(/(k|ms)=[^&]+/g, '$1=…');
+  };
+  [k, m, s].forEach(e => e.addEventListener('input', draw)); draw();
+}
+</script>
+</body>
+</html>
