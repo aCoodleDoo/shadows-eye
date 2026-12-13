@@ -44,8 +44,13 @@ var CONFIG = {
   pupilFollowsVoice: true,        // keep the mic open for the pupil while the R1 transcribes (turned off by itself if it clashes)
   attachWindowMs: 120000,         // talk within 2 min of a photo and the words join that capture
   mail: Q.get("mail") || "",      // milestone 1: Google Apps Script web app URL; captures go out as an email to Sid's Gmail
-  mailSecret: Q.get("ms") || "",  // shared secret the script checks
+  mailSecret: Q.get("ms") || "",
+  talk: Q.get("talk") === "1",    // speak-back preview: the Apps Script asks Claude and Shadow answers in the R1's voice (needs Code.gs v2 + key)  // shared secret the script checks
   photoWaitMs: 20000,             // after a photo, hold to talk within 20 s and the words go in the same email
+  evolve: Q.get("evolve") !== "0",
+  inner: Q.get("inner") || "form",  // form: round 3 living 3D line form | iris: the round 2 petal iris  // the inner eye keeps transforming through plotter patterns
+  wings: Q.get("wings") === "1",  // Sid 13 Dec: no wings
+  halo: Q.get("halo") === "1",    // Sid 13 Dec: no halo
   look: Q.get("look") || "guilloche"   // guilloche: Art Machines style refs (STYLE.md) | canon: the white favicon eye
 };
 
@@ -70,9 +75,28 @@ var STATUS_MAP = { idle: "calm", new_recording: "wonder", waiting_for_yes: "look
 var cv = document.getElementById("c"), g = cv.getContext("2d"), video = document.getElementById("v");
 var DPR = Math.min(window.devicePixelRatio || 1, 2);
 cv.width = 240 * DPR; cv.height = 282 * DPR; g.scale(DPR, DPR);
-var W = 240, H = 282, CX = 120, CY = 128, R = 60;
+var W = 240, H = 282, CX = 120, CY = (CONFIG.wings || CONFIG.halo) ? 128 : 124, R = (CONFIG.wings || CONFIG.halo) ? 60 : 84;   // no wings or halo: the eye takes the room
 // Black-paper palette from STYLE.md: one colour per pen layer
 var BG = "#0b0b0d", INK = "#f4f4f4", FAR = "rgba(150,160,178,", SHADE = "#bac0c9", GOLD = "#f3c544", BLUE = "#3d8bfd", CYAN = "#4fd2ff", PINK = "#ff5aa8";
+/* palettes: scroll the wheel on the R1 to swap; ?palette=<name> picks one; the choice is remembered.
+   Each is a set of plotter pens on a paper colour: accent A (the old gold), accent B (the old blue), spark (rare), ink, far. */
+var PALETTES = {
+  night:  { BG: "#0b0b0d", INK: "#f4f4f4", GOLD: "#f3c544", CYAN: "#4fd2ff", PINK: "#ff5aa8", FAR: "rgba(150,160,178," },
+  ember:  { BG: "#120806", INK: "#fff1dc", GOLD: "#ff8a3d", CYAN: "#ffd166", PINK: "#ff3d5a", FAR: "rgba(190,140,110," },
+  moss:   { BG: "#07100b", INK: "#eef7e6", GOLD: "#c6f26b", CYAN: "#3fd6a4", PINK: "#ffb34d", FAR: "rgba(130,170,140," },
+  ultra:  { BG: "#0a0614", INK: "#f2ecff", GOLD: "#ff4fd8", CYAN: "#7a8cff", PINK: "#3cf2ff", FAR: "rgba(150,140,190," },
+  paper:  { BG: "#f4f1ea", INK: "#16161a", GOLD: "#d9531e", CYAN: "#1f5fd1", PINK: "#e0245e", FAR: "rgba(70,70,80," },
+  mono:   { BG: "#000000", INK: "#ffffff", GOLD: "#ffffff", CYAN: "#9aa0a8", PINK: "#ffffff", FAR: "rgba(150,150,150," }
+};
+var PALETTE_ORDER = ["night", "ember", "moss", "ultra", "paper", "mono"], paletteName = "night";
+function usePalette(name, save) {
+  var P = PALETTES[name]; if (!P) return; paletteName = name;
+  BG = P.BG; INK = P.INK; GOLD = P.GOLD; CYAN = P.CYAN; PINK = P.PINK; FAR = P.FAR;
+  try { document.documentElement.style.background = document.body.style.background = BG; } catch (e) {}
+  if (typeof PLANES !== "undefined") PLANES.forEach(function (pl, i) { pl.ink = i === 1 || i === 4 ? CYAN : i === 2 ? GOLD : INK; });
+  if (typeof GL !== "undefined") { GL.band = GL.bandS = GL.iris = GL.irisKey = GL.live = null; }
+  if (save) { try { localStorage.setItem("shadow_palette", name); } catch (e) {} }
+}
 function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
 function ease(t) { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
 function back(t) { var c = 1.7; t = clamp(t, 0, 1); return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }
@@ -225,11 +249,20 @@ if (CONFIG.mailSecret) store("shadow_ms", CONFIG.mailSecret); else recall("shado
 function mailMode() { return !!CONFIG.mail && !connected; }
 
 /* milestone 1: send the capture as an email (no server, no keys on the R1) */
-var pendingPhoto = null, pendingTimer = null;
+var pendingPhoto = null, pendingTimer = null, camNote = "";
 function sendMail(photo, transcript) {
   if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; } pendingPhoto = null;
   busy = true; setState("thinking", "sending…", 20000);
+  if (camNote && !photo) { transcript = (transcript ? transcript + "\n\n" : "") + "[" + camNote + "]"; camNote = ""; }
+  if (modeTag()) transcript = modeTag() + (transcript || (photo ? "photo" : ""));
   var body = JSON.stringify({ secret: CONFIG.mailSecret, photo: photo || "", transcript: transcript || "", at: new Date().toISOString(), device: "r1" });
+  if (CONFIG.talk) {                // speak back: same email, plus Shadow's answer read from the script's reply
+    var tb = JSON.parse(body); tb.ask = true; tb = JSON.stringify(tb);
+    return fetch(CONFIG.mail, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: tb })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j && j.reply) { setState("happy", "", 1); return answer(j); } busy = false; setState("happy", "sent to your email", 5000); })
+      .catch(function () { busy = false; setState("worried", "sent, but no answer came back"); });
+  }
   // text/plain + no-cors: Apps Script has no CORS preflight, so the reply is opaque; a network failure still rejects
   return fetch(CONFIG.mail, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: body })
     .then(function () { busy = false; setState("happy", "sent to your email", 5000); })
@@ -286,7 +319,12 @@ function takePhoto() {
       lastCapture = { recordId: res && res.recordId, photo: photo, at: Date.now() };
       return answer(res);
     });
-  }).catch(function (e) { stopCamera(); mode = "eye"; busy = false; if (e) setState("worried", CONFIG.server ? "that didn't work" : "no brain linked yet"); });
+  }).catch(function (e) {
+    stopCamera(); mode = "eye"; busy = false;
+    camNote = "camera error: " + ((e && (e.name || e.message)) || "unknown");
+    if (mailMode()) { setState("worried", "camera didn't open"); return; }
+    if (e) setState("worried", CONFIG.server ? "that didn't work" : "no brain linked yet");
+  });
 }
 
 /* ---------------------------- ears: the mic ---------------------------- */
@@ -378,14 +416,44 @@ function chirpSentence(text) { var n = Math.min(8, Math.ceil(text.length / 18));
 window.addEventListener("sideClick", function () { touch(); if (phase === "asleep") wake(false); else if (phase === "awake") { if (pendingPhoto && !busy) sendMail(pendingPhoto, ""); else takePhoto(); } });
 window.addEventListener("longPressStart", function () { touch(); if (phase === "asleep") wake(false); else if (phase === "awake") startListening(); });
 window.addEventListener("longPressEnd", function () { touch(); stopListening(); });
-window.addEventListener("scrollUp", function () { touch(); step(-1); });
-window.addEventListener("scrollDown", function () { touch(); step(1); });
+window.addEventListener("scrollUp", function () { touch(); swapPalette(-1); });
+window.addEventListener("scrollDown", function () { touch(); swapPalette(1); });
+/* Shadow modes: each is a kind of Shadow tuned for one job, with its own eye (palette + signature form)
+   and the project its captures feed. The tag rides at the front of the transcript, so the live Apps Script
+   needs no change: the email subject reads "Shadow's eye: [Art] ...". */
+var MODES = [
+  { key: "shadow",   label: "Shadow",        palette: "night", form: 0, tag: "" },            // everyday capture -> Rabbits / Drawing OS
+  { key: "art",      label: "Art Machines",  palette: "ember", form: 2, tag: "[Art]" },       // plot and portrait ideas -> Drawing OS
+  { key: "gracie",   label: "Gracie",        palette: "moss",  form: 4, tag: "[Gracie]" },    // real moments -> Gracie world model (private)
+  { key: "social",   label: "Social",        palette: "ultra", form: 3, tag: "[Social]" },    // post ideas -> Postiz drafts, never posted without a yes
+  { key: "duet",     label: "Duet",          palette: "mono",  form: 1, tag: "[Duet]" },      // notes and asks for the main chat
+  { key: "feedback", label: "Feedback",      palette: "paper", form: 0, tag: "[Feedback]" }   // notes on this eye -> the design loop
+];
+var modeIndex = 0, inverted = false;
+function useMode(i, save) {
+  modeIndex = (i + MODES.length) % MODES.length; var m = MODES[modeIndex];
+  usePalette(m.palette, false); if (inverted) invertPalette();
+  GL.formOffset = m.form;
+  if (save) { try { localStorage.setItem("shadow_mode", m.key); } catch (e) {} }
+}
+function swapPalette(d) { useMode(modeIndex + d, true); say(MODES[modeIndex].label, 1400); chirp("wonder"); }
+function invertPalette() { var b = BG; BG = INK; INK = b; try { document.documentElement.style.background = document.body.style.background = BG; } catch (e) {}
+  GL.band = GL.bandS = GL.iris = GL.irisKey = GL.live = null; if (typeof PLANES !== "undefined") PLANES.forEach(function (pl, i) { pl.ink = i === 1 || i === 4 ? CYAN : i === 2 ? GOLD : INK; }); }
+function toggleDark() { inverted = !inverted; useMode(modeIndex, false); try { localStorage.setItem("shadow_inverted", inverted ? "1" : ""); } catch (e) {} say(inverted ? "inverted" : "normal", 1200); }
+function modeTag() { var t = MODES[modeIndex].tag; return t ? t + " " : ""; }
 function step(d) {
   if (phase !== "awake") { wake(false); return; } if (busy) return;
   demoIdx = (demoIdx + d + DEMO_ORDER.length) % DEMO_ORDER.length; setState(DEMO_ORDER[demoIdx], STATES[DEMO_ORDER[demoIdx]].label, 1500);
 }
 // Desktop preview: click = press, hold Space = talk, arrows = scroll, S = shake, W = test waveform
-cv.addEventListener("pointerup", function () { window.dispatchEvent(new Event("sideClick")); });
+var swipe0 = null;
+cv.addEventListener("pointerdown", function (e) { swipe0 = { x: e.clientX, y: e.clientY, t: Date.now() }; });
+cv.addEventListener("pointerup", function (e) {          // swipes are untested on the R1's screen; the wheel does the same
+  if (!swipe0) return; var dx = e.clientX - swipe0.x, dy = e.clientY - swipe0.y; swipe0 = null;
+  if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { touch(); swapPalette(dx < 0 ? 1 : -1); return; }
+  if (dy < -40 && Math.abs(dy) > Math.abs(dx)) { touch(); toggleDark(); return; }
+  if (Math.abs(dx) < 12 && Math.abs(dy) < 12) window.dispatchEvent(new Event("sideClick"));
+});
 window.addEventListener("keydown", function (e) {
   if (e.key === "ArrowUp") step(-1); else if (e.key === "ArrowDown") step(1);
   else if (e.key === " ") { if (!e.repeat) window.dispatchEvent(new Event("longPressStart")); }
@@ -408,7 +476,8 @@ try {
 } catch (e) {}
 
 /* ---------------------------- drawing the face ---------------------------- */
-function drawWings(open, mode, t) {        // pen strokes: outlined feathers with a hatch line
+function drawWings(open, mode, t) {
+  if (!CONFIG.wings) return;        // pen strokes: outlined feathers with a hatch line
   if (open <= 0) return;
   var flap = mode === "flutter" ? Math.sin(t * 14) * 0.18 : mode === "droop" ? 0.35 : Math.sin(t * 1.5) * 0.04;
   g.strokeStyle = BLUE; g.lineWidth = 1.4; g.globalAlpha = open;
@@ -426,6 +495,7 @@ function drawWings(open, mode, t) {        // pen strokes: outlined feathers wit
   g.globalAlpha = 1; g.lineWidth = 1;
 }
 function drawHalo(open, glow, t) {
+  if (!CONFIG.halo) return;
   if (open <= 0) return;
   var y = CY - R - 18 + Math.sin(t * 2) * 1.5;
   g.save(); g.globalAlpha = open * Math.min(1, glow); g.strokeStyle = GOLD;
@@ -480,7 +550,7 @@ function drawWave(a, t) {                     // two mirrored pen lines across t
   g.globalAlpha = 1;
 }
 function drawCaption() {
-  var now = Date.now(), txt = "", col = "rgba(255,255,255,0.75)";
+  var now = Date.now(), txt = "", col = INK;
   if (listening) { txt = "● listening"; col = "#ff6b5a"; }
   else if (mode === "camera") { txt = "● camera"; col = "#ff6b5a"; }
   else if (now < captionUntil && caption) txt = caption;
@@ -498,7 +568,7 @@ function drawCaption() {
    Iris: rose-engine petals (blue loops with gold inside) round a clean dark pupil; 5 calm, 8 alert, 12 excited.
    Voice: the iris collapses into the one-wave ring, a white wave round a gold circle, with blue echoes.
    Strokes only, round caps, about 1 px lines; wake draws itself in plotter order. */
-var GL = { lw: 0.7, bandRot: 0, irisRot: 0, iris: null, irisKey: "", band: null, echo: [], echoT: 0 };
+var GL = { lw: DPR >= 1.5 ? 0.7 : 1, bandRot: 0, irisRot: 0, iris: null, irisKey: "", band: null, echo: [], echoT: 0 };
 var REDUCED = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 function circlePts(r, n) { var a = []; for (var i = 0; i <= n; i++) { var t = i / n * 6.2832; a.push([Math.cos(t) * r, Math.sin(t) * r]); } return a; }
 function bandStrokes() {
@@ -509,6 +579,30 @@ function bandStrokes() {
     out.push({ c: i % 6 === 3 ? PINK : CYAN, p: pts });
   }
   return out;
+}
+/* the living outer ring: the same woven band, now moving by closed-form maths only (no noise, no jitter).
+   r(θ,t) = rm + a(t)·[(1-w)·sin(kA·θ + φi(t)) + w·sin(kB·θ + φi(t))]
+   kA→kB steps through 9, 7, 11, 6, 13 every 11 s with a smootherstep crossfade (integer k keeps every curve closed);
+   a(t) breathes ±18 % over 17 s; the phases φi spread and gather (±12 %) and drift, so the weave flows. */
+var BAND_K = [9, 7, 11, 6, 13];
+function smoother(x) { x = clamp(x, 0, 1); return x * x * x * (x * (x * 6 - 15) + 10); }
+function drawLivingBand(cx, cy, rot, time) {
+  time = Math.max(0, +time || 0);
+  var N = 12, M = 240, rm = R * 0.87, a = R * 0.115 * (1 + 0.18 * Math.sin(time * 0.37));
+  var cyc = time / 11, ia = Math.floor(cyc) % BAND_K.length, kA = BAND_K[ia], kB = BAND_K[(ia + 1) % BAND_K.length];
+  var w = smoother((cyc - Math.floor(cyc) - 0.6) / 0.4), spread = 1 + 0.12 * Math.sin(time * 0.21), drift = time * 0.35;
+  g.save(); g.translate(cx, cy); g.rotate(rot); g.lineWidth = GL.lw; g.lineCap = "round"; g.lineJoin = "round";
+  g.strokeStyle = INK; g.beginPath(); g.arc(0, 0, R, 0, 6.2832); g.stroke(); g.beginPath(); g.arc(0, 0, R * 0.74, 0, 6.2832); g.stroke();
+  for (var i = 0; i < N; i++) {
+    var ph = i / N * 6.2832 * spread + drift;
+    g.strokeStyle = i % 6 === 3 ? PINK : CYAN; g.beginPath();
+    for (var j = 0; j <= M; j++) {
+      var t = j / M * 6.2832, r = rm + a * ((1 - w) * Math.sin(kA * t + ph) + w * Math.sin(kB * t + ph));
+      if (j) g.lineTo(Math.cos(t) * r, Math.sin(t) * r); else g.moveTo(Math.cos(t) * r, Math.sin(t) * r);
+    }
+    g.stroke();
+  }
+  g.restore();
 }
 function irisStrokes(n, rp) {
   var ri = R * 0.64, out = [], layer, j, i;
@@ -543,7 +637,102 @@ function pupilOutline(ctx, key, rp) {         // the pupil stays open dark space
 }
 function irisR(key) { return R * 0.64 * clamp(STATES[key].size, 0.15, 0.7) * 0.62; }
 function getBand() { if (!GL.band) { GL.bandS = bandStrokes(); GL.band = offscreen(2 * R + 6); paint(GL.band.x, GL.bandS, 1); } return GL.band; }
+/* the living iris: it keeps transforming through plotter patterns (Sid, 13 Dec, through the R1).
+   Petal count still follows the feeling; the pattern family drifts every few seconds. */
+var PATTERNS = [
+  function (n, t, ph) { return Math.pow(Math.abs(Math.cos(n * t / 2 + ph)), 0.9); },                  // petals
+  function (n, t, ph) { return 0.5 + 0.5 * Math.sin(n * t + 2.2 * Math.sin((n - 2) * t + ph)); },     // spirograph
+  function (n, t, ph) { var x = (n * t / 6.2832 + ph) % 1; if (x < 0) x += 1; return 1 - Math.abs(2 * x - 1); },   // star
+  function (n, t, ph) { return 0.5 + 0.5 * Math.cos(n * t) * Math.cos(3 * t + ph * 4); },             // weave
+  function (n, t, ph) { return Math.pow(0.5 + 0.5 * Math.cos(n * t + ph), 3); }                        // rays
+];
+GL.liveF = 0; GL.liveT = 0;
+function livingStrokes(n, rp, time) {
+  time = Math.max(0, +time || 0);
+  var ri = R * 0.64, out = [], cyc = time / 7, ia = Math.floor(cyc) % PATTERNS.length, ib = (ia + 1) % PATTERNS.length;
+  var fr = cyc - Math.floor(cyc), w = clamp((fr - 0.55) / 0.45, 0, 1); w = w * w * (3 - 2 * w);
+  var A = PATTERNS[ia], B = PATTERNS[ib], twist = 0.38 + 0.55 * Math.sin(time * 0.13), M = 200;
+  for (var layer = 0; layer < 2; layer++) for (var j = 0; j < 4; j++) {
+    var pts = [], ph = (j - 1.5) * 0.07 + (layer ? -1 : 1) * time * 0.04, amp = layer ? 0.78 - j * 0.08 : 1 - j * 0.05;
+    for (var i = 0; i <= M; i++) {
+      var t = i / M * 6.2832, lobe = A(n, t, ph) * (1 - w) + B(n, t, ph) * w;
+      var r = rp + (ri - rp) * lobe * amp, tw = t + twist * (r - rp) / (ri - rp);
+      pts.push([Math.cos(tw) * r, Math.sin(tw) * r]);
+    }
+    out.push({ c: layer ? GOLD : CYAN, p: pts });
+  }
+  out.push({ c: INK, p: circlePts(ri + 3, 100) });
+  return out;
+}
+function getLivingIris(key) {
+  GL.liveF++;
+  if (GL.live && GL.liveKey === key && GL.liveF % 2) return GL.live;      // redraw every other frame: easy on the R1
+  if (!GL.live) GL.live = offscreen(2 * R * 0.7 + 6);
+  var o = GL.live, rp = irisR(key), h = o.sz / 2;
+  o.x.clearRect(-h, -h, o.sz, o.sz);
+  paint(o.x, livingStrokes(STATES[key].petals || 5, rp, T), 1); pupilOutline(o.x, key, rp);
+  GL.liveKey = key; return o;
+}
+/* ---------- the inner eye, round 3: a living 3D line form ----------
+   A small world model turning inside the outer eye. It keeps changing shape (orbits, spirals, a knot, a woven
+   lissajous, a rose of rings), drawn the plotter way: near strokes solid, far strokes dotted. A hatched
+   cel-shadow crescent gives it the book's flat-shaded roundness. Feelings still live in the pupil. */
+var FK = 6, FM = 180;
+function fibN(i, n) { var y = 1 - (i + 0.5) / n * 2, r = Math.sqrt(1 - y * y), a = i * 2.39996; return [Math.cos(a) * r, y, Math.sin(a) * r]; }
+function norm3(v) { var l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }
+var FORMS = [
+  function (k, t) { var nv = fibN(k, FK), u = norm3(Math.abs(nv[1]) < 0.9 ? [nv[2], 0, -nv[0]] : [1, 0, 0]), v = [nv[1] * u[2] - nv[2] * u[1], nv[2] * u[0] - nv[0] * u[2], nv[0] * u[1] - nv[1] * u[0]];
+    return [Math.cos(t) * u[0] + Math.sin(t) * v[0], Math.cos(t) * u[1] + Math.sin(t) * v[1], Math.cos(t) * u[2] + Math.sin(t) * v[2]]; },     // orbits
+  function (k, t) { var lat = (t / 6.2832 - 0.5) * 3.0, lon = lat * 3 + k * 6.2832 / FK; return [Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)]; },   // loxodrome spirals
+  function (k, t) { var s = (k + t / 6.2832) / FK * 6.2832, p = 2, q = 3, r = 0.62 + 0.3 * Math.cos(q * s);
+    return [r * Math.cos(p * s), 0.38 * Math.sin(q * s) * 1.6, r * Math.sin(p * s)]; },                                                         // torus knot
+  function (k, t) { var ph = k * 0.5; return norm3([Math.sin(3 * t + ph), Math.sin(2 * t), Math.sin(5 * t + ph * 2) + 0.001]); },              // woven lissajous
+  function (k, t, n) { var lat = -1.1 + k / (FK - 1) * 2.2 + 0.18 * Math.sin(n * t + k); return [Math.cos(lat) * Math.cos(t), Math.sin(lat), Math.cos(lat) * Math.sin(t)]; }   // rose of rings
+];
+var FSPIN = { drift: 0.25, breathe: 0.3, dart: 0.6, voice: 0.4, bounce: 0.5, orbit: 1.2, tremble: 0.35, still: 0.15, trace: 0.8 };
+GL.fa = 0.4; GL.fb = 0;
+function drawInnerForm(cx, cy, scale, key, frac) {
+  var st = STATES[key] || STATES.calm, n = st.petals || 5, rr = R * 0.6 * scale, time = Math.max(0, +T || 0);
+  if (frac === undefined) frac = 1;
+  var cyc = time / 9 + (GL.formOffset || 0), ia = Math.floor(cyc) % FORMS.length, ib = (ia + 1) % FORMS.length, fr = cyc - Math.floor(cyc);
+  var w = clamp((fr - 0.55) / 0.45, 0, 1);
+  var ca = Math.cos(GL.fa), sa = Math.sin(GL.fa), cb = Math.cos(GL.fb), sb = Math.sin(GL.fb);
+  // the cel shadow: a hatched crescent on the lower right of the inner sphere (flat-shaded, like the books)
+  if (frac >= 1) {
+    g.save(); g.beginPath(); g.arc(cx, cy, rr * 1.06, 0, 6.2832); g.clip();
+    g.beginPath(); g.arc(cx, cy, rr * 1.06, 0, 6.2832); g.arc(cx - rr * 0.28, cy - rr * 0.24, rr * 1.02, 0, 6.2832, true); g.clip();
+    g.strokeStyle = FAR + "0.55)"; g.lineWidth = GL.lw;
+    for (var h = -rr * 2; h < rr * 2; h += 3.2) { g.beginPath(); g.moveTo(cx + h, cy - rr * 1.2); g.lineTo(cx + h + rr * 1.2, cy + rr * 1.2); g.stroke(); }
+    g.restore();
+  }
+  g.lineWidth = GL.lw * 1.2; g.lineCap = "round"; g.lineJoin = "round";
+  // a change of form is a plotter move, not a blur: the old form lifts off along its own path while the new one draws on
+  var total = FK * frac;
+  function curve(form, k, i0, i1, col) {
+    var prev = null, open = false; g.strokeStyle = col; g.fillStyle = FAR + "0.8)";
+    for (var i = i0; i <= i1; i++) {
+      var t = i / FM * 6.2832, A = form(k, t, n), x = A[0], y = A[1], z = A[2];
+      var x1 = x * ca + z * sa, z1 = -x * sa + z * ca, y1 = y * cb - z1 * sb, z2 = y * sb + z1 * cb;
+      var P = [cx + x1 * rr, cy + y1 * rr, z2];
+      if (P[2] > -0.02) { if (!open) { g.beginPath(); g.moveTo(prev ? prev[0] : P[0], prev ? prev[1] : P[1]); open = true; } g.lineTo(P[0], P[1]); }
+      else { if (open) { g.lineTo(P[0], P[1]); g.stroke(); open = false; } if (i % 3 === 0) { g.beginPath(); g.arc(P[0], P[1], 0.6, 0, 6.2832); g.fill(); } }
+      prev = P;
+    }
+    if (open) g.stroke();
+  }
+  for (var k = 0; k < FK && k < total; k++) {
+    var col = k % 3 === 0 ? GOLD : k % 3 === 1 ? CYAN : INK, upto = Math.min(FM, Math.floor((total - k) * FM));
+    if (w <= 0) curve(FORMS[ia], k, 0, upto, col);
+    else {
+      var lag = k / FK * 0.35, wk = smoother((w - lag) / (1 - 0.35));        // curves hand over one after another, in pen order
+      if (wk < 1) curve(FORMS[ia], k, Math.floor(wk * FM), FM, col);
+      if (wk > 0) curve(FORMS[ib], k, 0, Math.floor(wk * FM), col);
+    }
+  }
+  g.lineWidth = 1;
+}
 function getIris(key) {
+  if (CONFIG.evolve && !REDUCED) return getLivingIris(key);
   if (GL.irisKey === key && GL.iris) return GL.iris;
   var rp = irisR(key), o = offscreen(2 * R * 0.7 + 6);
   GL.irisS = irisStrokes(STATES[key].petals || 5, rp); paint(o.x, GL.irisS, 1); pupilOutline(o.x, key, rp);
@@ -558,13 +747,14 @@ function drawWakeGuilloche(q) {               // q 0..1: band, then iris rings, 
   g.save(); g.translate(CX, CY); g.lineWidth = GL.lw; g.lineCap = "round";
   if (!GL.bandS) getBand(); paint(g, GL.bandS, REDUCED ? 1 : clamp(q / 0.55, 0, 1));
   var iq = REDUCED ? 1 : clamp((q - 0.55) / 0.4, 0, 1);
-  if (iq > 0) { g.fillStyle = BG; g.beginPath(); g.arc(0, 0, R * 0.7, 0, 6.2832); g.fill(); getIris("calm"); paint(g, GL.irisS, iq); }
+  if (iq > 0) { g.fillStyle = BG; g.beginPath(); g.arc(0, 0, R * 0.7, 0, 6.2832); g.fill(); drawInnerForm(0, 0, 1, "calm", iq); }
   if (q > 0.96 || REDUCED) pupilOutline(g, "calm", irisR("calm"));
   g.restore();
 }
 function drawVoiceRing(a, t) {
-  var N = 120, amp = new Array(N), i;
-  if (analyser) { analyser.getByteTimeDomainData(waveBuf); for (i = 0; i < N; i++) amp[i] = clamp((waveBuf[Math.floor(i / N * (waveBuf.length - 1))] - 128) / 128 * 2.5, -1, 1); }
+  var N = 120, amp = new Array(N), i, hearing = listening && micAnalyser && !analyser, lead = hearing ? CYAN : GOLD;
+  if (hearing) { micAnalyser.getByteTimeDomainData(micData); for (i = 0; i < N; i++) amp[i] = clamp((micData[Math.floor(i / N * (micData.length - 1))] - 128) / 128 * 3.5, -1, 1); }
+  else if (analyser) { analyser.getByteTimeDomainData(waveBuf); for (i = 0; i < N; i++) amp[i] = clamp((waveBuf[Math.floor(i / N * (waveBuf.length - 1))] - 128) / 128 * 2.5, -1, 1); }
   else { var syl = 0.35 + 0.65 * Math.abs(Math.sin(t * 7) * Math.sin(t * 2.3 + 1)); for (i = 0; i < N; i++) { var u = i / N * 6.2832; amp[i] = syl * (Math.sin(u * 13 + t * 9) * 0.7 + Math.sin(u * 5 - t * 6) * 0.3); } }
   GL.echoT += 1; if (GL.echoT % 4 === 0) { GL.echo.unshift(amp.slice()); if (GL.echo.length > 3) GL.echo.pop(); }
   var r0 = R * 0.5 * a + 2;
@@ -574,20 +764,20 @@ function drawVoiceRing(a, t) {
     for (var j = 0; j <= N; j++) { var u = j / N * 6.2832, rr = r + arr[j % N] * k; if (j) g.lineTo(CX + Math.cos(u) * rr, CY + Math.sin(u) * rr); else g.moveTo(CX + Math.cos(u) * rr, CY + Math.sin(u) * rr); }
     g.stroke();
   };
-  for (i = GL.echo.length - 1; i >= 0; i--) ring(GL.echo[i], r0 * (0.86 - i * 0.1), R * 0.1 * a, i === 1 ? INK : CYAN);
-  g.strokeStyle = GOLD; g.beginPath(); g.arc(CX, CY, r0, 0, 6.2832); g.stroke();
+  for (i = GL.echo.length - 1; i >= 0; i--) ring(GL.echo[i], r0 * (0.86 - i * 0.1), R * 0.1 * a, i === 1 ? INK : (hearing ? GOLD : CYAN));
+  g.strokeStyle = lead; g.beginPath(); g.arc(CX, CY, r0, 0, 6.2832); g.stroke();
   ring(amp, r0, R * 0.16 * a, INK);
   g.lineWidth = 1;
 }
 function drawGuilloche(st, o, dt) {
   var ex = CX + o.ex, ey = CY + o.ey;
   GL.bandRot += dt * 0.14 * 0.5;
-  blit(getBand(), ex, ey, GL.bandRot, 1, 1);
+  if (CONFIG.evolve && !REDUCED) drawLivingBand(ex, ey, GL.bandRot, T); else blit(getBand(), ex, ey, GL.bandRot, 1, 1);
   if (mode === "camera" && camStream && video.videoWidth) {          // camera on: the feed fills the iris, a dashed ring runs round
-    g.save(); g.beginPath(); g.arc(ex, ey, R * 0.7, 0, 6.2832); g.clip();
-    var vw = video.videoWidth, vh = video.videoHeight, sc = Math.max(1.4 * R / vw, 1.4 * R / vh);
+    g.save(); g.beginPath(); g.arc(ex, ey, R * 0.86, 0, 6.2832); g.clip();      // the window reaches into the band: more of the world shows
+    var vw = video.videoWidth, vh = video.videoHeight, sc = Math.max(1.72 * R / vw, 1.72 * R / vh);
     g.drawImage(video, ex - vw * sc / 2, ey - vh * sc / 2, vw * sc, vh * sc); g.restore();
-    cutDashRing(ex, ey, R * 0.7, 48, T * 0.8, INK); cutDashRing(ex, ey, R + 6, 64, -T * 0.5, INK);
+    cutDashRing(ex, ey, R * 0.86, 56, T * 0.8, INK); cutDashRing(ex, ey, R + 6, 64, -T * 0.5, INK);
     return;
   }
   gaze.x += ((gaze.tx + tilt.x * 14) - gaze.x) * Math.min(1, dt * 6);
@@ -601,7 +791,13 @@ function drawGuilloche(st, o, dt) {
   if (st.label === "drawing" || st.label === "thinking") GL.irisRot += dt * 0.5; else GL.irisRot *= 0.98;
   if (k > 0.03) {
     g.fillStyle = BG; g.beginPath(); g.ellipse(ex + px, ey + py, R * 0.7 * sx * Math.min(1, k + 0.1), R * 0.7 * sy * Math.min(1, k + 0.1), 0, 0, 6.2832); g.fill();
-    blit(getIris(key), ex + px, ey + py, GL.irisRot, sx * k, sy * k);
+    if (CONFIG.inner === "form") {
+      GL.fa += dt * (FSPIN[st.motion] || 0.3) * (REDUCED ? 0 : 1); GL.fb = 0.35 + 0.15 * Math.sin(T * 0.2);
+      g.save(); g.translate(ex + px, ey + py); g.scale(sx * k, sy * k);
+      drawInnerForm(0, 0, 1, key);
+      var rp = irisR(key) * 0.8; g.lineWidth = GL.lw * 1.4; pupilOutline(g, key, rp);   // the feeling, in the pupil
+      g.restore();
+    } else blit(getIris(key), ex + px, ey + py, GL.irisRot, sx * k, sy * k);
     if (st.label === "thinking" && swapT >= 1) {                     // a slow galaxy turns inside the pupil
       var rp = irisR(key) * 0.85; g.strokeStyle = CYAN; g.lineWidth = GL.lw;
       for (var arm = 0; arm < 3; arm++) { g.beginPath(); for (var j = 0; j <= 30; j++) { var f = j / 30, a = T * 1.2 + arm * 2.094 + f * 4.2, r = f * rp; if (j) g.lineTo(ex + px + Math.cos(a) * r, ey + py + Math.sin(a) * r); else g.moveTo(ex + px, ey + py); } g.stroke(); }
@@ -610,6 +806,12 @@ function drawGuilloche(st, o, dt) {
   if (eyeMix < 0.98) drawVoiceRing(1 - eyeMix, T);
 }
 
+(function () { var want = Q.get("palette"), saved = null; try { saved = localStorage.getItem("shadow_palette"); } catch (e) {}
+  usePalette(PALETTES[want] ? want : (PALETTES[saved] ? saved : "night"), !!PALETTES[want]);
+  var wm = Q.get("mode"), sm = null, inv = null; try { sm = localStorage.getItem("shadow_mode"); inv = localStorage.getItem("shadow_inverted"); } catch (e) {}
+  inverted = Q.get("dark") === "inverted" || inv === "1";
+  var mi = MODES.map(function (m) { return m.key; }).indexOf(wm || sm || "");
+  if (mi >= 0 || !PALETTES[want]) useMode(mi >= 0 ? mi : 0, !!wm); })();
 var last = performance.now(), T = 0;
 function frame(now) {
   var dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
@@ -633,7 +835,8 @@ function frame(now) {
     if (phaseT >= 1) { phase = phase === "waking" ? "awake" : "asleep"; lastTouch = Date.now(); }
   } else {
     var st = STATES[stateKey], o = motionOffset(st, T);
-    var target = mode === "speaking" ? 0 : 1; eyeMix += (target - eyeMix) * Math.min(1, dt * 8);
+    var target = (mode === "speaking" || (listening && micAnalyser && CONFIG.look !== "canon")) ? 0 : 1;   // a true waveform while he talks or you talk
+    eyeMix += (target - eyeMix) * Math.min(1, dt * 8);
     if (st.nodesBehind && mode !== "speaking") { spin += dt * 0.4; drawWorld(0.35, 0); }
     drawWings(1, mode === "speaking" ? "flutter" : st.wings, T); drawHalo(1, mode === "speaking" ? 1.1 : st.halo, T);
     if (CONFIG.look !== "canon") drawGuilloche(st, o, dt);
