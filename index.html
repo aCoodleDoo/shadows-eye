@@ -728,11 +728,11 @@
 <script>
 // Shadow's eye app (Claude - Rabbit R1): Gracie's v2.1 glass eye (shadow-eye.js + shadow-eye-r1.js above) driven by the app.
 // Controls (Sid, 13 Dec):  first press or tap = wake.  Press = photo.  Double press = start / stop recording.
-//   Hold = talk.  Scroll or swipe left/right = change Shadow.  Swipe up = light / dark.
+//   Hold = talk.  Scroll or swipe left/right = change Shadow.  Swipe up = light / dark (dark inverts the whole eye, like dark Baby Shadow).
 // Email path unchanged: ?mail=<Apps Script /exec>&ms=<secret>, remembered on the device. ?talk=1 = speak back (Code v2/v3 + key).
-// Other settings: ?shadow=<mode key>  ?bg=<palette>  ?mode=light|dark (dark = default; ?mode=invert = the inverted black glass eye)  ?audio=0 (recording without sound)
+// Other settings: ?shadow=<mode key>  ?bg=<palette>  ?mode=light|dark (light = default: white glass eye, black pupil, white screen; dark = its inverse)  ?audio=0 (recording without sound)
 (function () {
-  const VERSION = 'v4.3';                     // shown under the eye while asleep and for a moment after waking
+  const VERSION = 'v4.4';                     // shown under the eye while asleep and for a moment after waking
   const q = new URLSearchParams(location.search);
   const CFG = { mail: q.get('mail') || '', secret: q.get('ms') || '', talk: q.get('talk') === '1', photoWaitMs: 20000, sttWaitMs: 7000,
                 recMaxMin: 30, recMaxPhotos: 20, recAudio: q.get('audio') !== '0', recSegMs: 45000 };
@@ -751,9 +751,9 @@
     { key: 'duet',     label: 'Duet',         bg: 'galaxy', tag: '[Duet]' },
     { key: 'feedback', label: 'Feedback',     bg: 'mono',   tag: '[Feedback]' },
   ];
-  let mi = 0, theme = 'dark';
-  const ENG = { dark: 'night', light: 'light', invert: 'dark' };   // our names -> the engine's mode names
-  try { const k = q.get('shadow') || localStorage.getItem('shadow_mode'); const j = MODES.findIndex(m => m.key === k); if (j >= 0) mi = j; const t = q.get('mode') || localStorage.getItem('shadow_theme'); if (ENG[t]) theme = t; } catch (e) {}
+  let mi = 0, theme = 'light';
+  const ENG = { light: 'light', dark: 'dark' };   // v4.4 (Sid): dark is the inverse of light, the whole eye, like Baby Shadow / dark Baby Shadow
+  try { const k = q.get('shadow') || localStorage.getItem('shadow_mode'); const j = MODES.findIndex(m => m.key === k); if (j >= 0) mi = j; const t = q.get('mode') || localStorage.getItem('shadow_theme44'); if (ENG[t]) theme = t; } catch (e) {}
 
   const eye = ShadowEye.mount(document.getElementById('eye'), {
     bg: ShadowEye.palettes.includes(q.get('bg')) ? q.get('bg') : MODES[mi].bg,
@@ -769,7 +769,7 @@
     mi = (i + MODES.length) % MODES.length; eye.bg(MODES[mi].bg); store('shadow_mode', MODES[mi].key);
     if (announce) { tell(MODES[mi].label, 1400); if (!busy && !rec.on) { eye.set('curious'); settle('idle', 1600); } }
   }
-  function toggleDark() { theme = theme === 'light' ? 'dark' : 'light'; eye.mode(ENG[theme]); store('shadow_theme', theme); tell(theme, 1200); }
+  function toggleDark() { theme = theme === 'light' ? 'dark' : 'light'; eye.mode(ENG[theme]); store('shadow_theme44', theme); tell(theme, 1200); }
   const tag = () => MODES[mi].tag ? MODES[mi].tag + ' ' : '';
 
   // ---- photos ----
@@ -798,16 +798,6 @@
   function photoFx(jpg, text) {           // wait until the shutter has opened (about 450 ms) so both read clearly
     const wait = Math.max(0, shutAt + 450 - performance.now());
     if (wait > 0) return void setTimeout(() => photoFx(jpg, text), wait);
-    thumb.src = jpg; thumb.style.transition = 'none'; thumb.style.opacity = '0';
-    thumb.style.transform = 'translate(-50%,-60%) rotate(-4deg) scale(0.6)';
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      thumb.style.transition = 'transform 360ms cubic-bezier(.2,1.4,.4,1), opacity 200ms ease-out';
-      thumb.style.opacity = '1'; thumb.style.transform = 'translate(-50%,-50%) rotate(-4deg) scale(1)';
-      setTimeout(() => {                                 // hold, then fly to the corner and fade
-        thumb.style.transition = 'transform 520ms cubic-bezier(.6,0,.4,1), opacity 520ms ease-in';
-        thumb.style.transform = 'translate(40px,70px) rotate(8deg) scale(0.22)'; thumb.style.opacity = '0';
-      }, 1100);
-    }));
     badge.textContent = text; badge.style.transition = 'none'; badge.style.opacity = '1';
     setTimeout(() => { badge.style.transition = 'opacity 400ms'; badge.style.opacity = '0'; }, 2200);
   }
@@ -965,7 +955,7 @@
   addEventListener('keyup', e => { if (e.code === 'Space') window.dispatchEvent(new Event('longPressEnd')); });
 
   // ---- wake: first press or tap ----
-  { const w = document.getElementById('wake'); if (w) w.textContent = 'tap to wake Shadow · ' + VERSION; }
+  { const w = document.getElementById('wake'); if (w) { w.textContent = 'tap to wake Shadow · ' + VERSION; if (theme === 'light') w.style.color = '#111'; } }
   let woke = false;
   function wake() {
     if (woke) return; woke = true; const w = document.getElementById('wake'); if (w) w.remove();
