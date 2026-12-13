@@ -123,8 +123,8 @@
                 k: [{ t: 0, s: 'listen', x: 0, y: 0.05 }, { t: 2400, s: 'listen', x: 0, y: 0.05 }] },
     seeing:   { dur: 6000, loop: true, lens: true, gaze: 1,                       // looking through the camera: the pupil follows what moves (the gold ring follows the camera itself)
                 k: [{ t: 0, s: 'small', x: 0, y: 0 }, ...BL(5000, 'small'), { t: 6000, s: 'small', x: 0, y: 0 }] },
-    snap:     { dur: 900, loop: false, then: 'seeing', lens: true,                // a photo: one pupil blink, a tiny hop
-                k: [{ t: 0, s: 'small', dy: 0 }, { t: 90, s: 'blink', dy: -3 }, { t: 200, s: 'blink' }, { t: 360, s: 'small', dy: 0 }, { t: 900, s: 'small' }] },
+    snap:     { dur: 1300, loop: false, then: 'seeing', lens: true, flash: true,  // a photo: the iris closes like a camera aperture, snaps open, a flash ring leaves the eye, a happy hop
+                k: [{ t: 0, s: 'small', dy: 0, shut: 0, x: 0, y: 0 }, { t: 160, shut: 1, dy: 2, e: 'in' }, { t: 260, shut: 1 }, { t: 420, shut: 0, dy: -7, e: 'back' }, { t: 600, s: 'round', dy: 0, e: 'in' }, { t: 1300, s: 'small', dy: 0, shut: 0 }] },
     speaking: { dur: 1000, loop: true, wave: true, spinK: 1.6,                                // the eye gives way to the lace voice ring while Shadow talks (voice:'bars' keeps the eye)
                 k: [{ t: 0, s: 'blink', x: 0, y: 0 }, { t: 1000, s: 'blink', x: 0, y: 0 }] },
     thinking: { dur: 3200, loop: true, spinK: 4, patK: 3, orbit: [0.14, -0.22, 0.09],
@@ -187,7 +187,7 @@
     const I = inp(input);
     const S = STATES[name] || STATES.idle; const tAbs = t; t = S.loop ? ((t % S.dur) + S.dur) % S.dur : Math.min(t, S.dur);
     const sh = track(S.k, 's', t, 'round'); const pts = typeof sh === 'string' ? SHAPES[sh] : lerpPts(SHAPES[sh.a], SHAPES[sh.b], sh.u);
-    const P = { state: name, t, abs: tAbs, pts, x: track(S.k, 'x', t, 0), y: track(S.k, 'y', t, 0), dy: track(S.k, 'dy', t, 0), tilt: track(S.k, 'tilt', t, 0), sc: track(S.k, 'sc', t, 1), sx: track(S.k, 'sx', t, 1), sy: track(S.k, 'sy', t, 1), rot: track(S.k, 'rot', t, 0), yw: track(S.k, 'yw', t, 0),
+    const P = { state: name, t, abs: tAbs, pts, x: track(S.k, 'x', t, 0), y: track(S.k, 'y', t, 0), dy: track(S.k, 'dy', t, 0), tilt: track(S.k, 'tilt', t, 0), sc: track(S.k, 'sc', t, 1), sx: track(S.k, 'sx', t, 1), sy: track(S.k, 'sy', t, 1), rot: track(S.k, 'rot', t, 0), yw: track(S.k, 'yw', t, 0), shut: track(S.k, 'shut', t, 0), flash: S.flash ? t : -1,
                 halo: 1, pattern: S.pat === undefined ? 1 : S.pat, ptime: tAbs / 1000 * (S.patK || 1), ripple: 0, lens: I.cam !== undefined ? (I.cam ? 1 : 0) : (S.lens ? 1 : 0), grat: S.lens ? 1 : 0, wave: 0, level: 0, bands: null, stipple: !!S.stipple,
                 spin: I.spin !== undefined ? I.spin : tAbs * SPIN * (S.spinK || 1) };
     const w = 2 * Math.PI * t / S.dur;
@@ -225,14 +225,18 @@
   // Pass 2: more palettes to swap between (Sid 13 Dec). Each is three pens on a paper colour (gold, blue, white = pen 1, 2, 3) plus two
   // inks for the inner-eye pattern (ink1, ink2, drawn on the white eye). The eye itself stays white and black in every palette.
   // bg: 'cycle' drifts through the dark palettes, about 34 s each with a 6 s crossfade: Shadow never looks quite the same twice.
-  const PAL = { night:  { bg: '#0b0b0d', gold: '#f3c544', blue: '#4fd2ff', white: '#f4f4f4', pink: '#ff5aa8', ink1: '#0090c4', ink2: '#c99500', i1: '#0b4f8a', i2: '#1aa3d9', i3: '#e0a800', w1: '#cdeaf7', w2: '#fff1c9' },
-                paper:  { bg: '#ffffff', gold: '#f2c200', blue: '#00a3d9', white: '#111111', pink: '#e2237f', ink1: '#0090c4', ink2: '#c99500', i1: '#0b4f8a', i2: '#1aa3d9', i3: '#e0a800', w1: '#cdeaf7', w2: '#fff1c9' },
-                ember:  { bg: '#120806', gold: '#ffb347', blue: '#ff5a3c', white: '#ffe9d6', pink: '#ff7aa2', ink1: '#d2462a', ink2: '#d98a12', i1: '#8a240d', i2: '#e8572a', i3: '#f2a900', w1: '#ffd8c6', w2: '#fff0c4' },
-                aurora: { bg: '#05100f', gold: '#9dff8a', blue: '#33e0c8', white: '#e4fff8', pink: '#b58cff', ink1: '#0f9e8a', ink2: '#7a52d6', i1: '#0b6b5c', i2: '#20bfa2', i3: '#8d5cf0', w1: '#c8f4e8', w2: '#ece2ff' },
-                zoop:   { bg: '#160a1f', gold: '#ff8fd0', blue: '#5ff2e6', white: '#fff0fb', pink: '#ffd166', ink1: '#d6338f', ink2: '#11a39a', i1: '#8c1d6d', i2: '#f05bb7', i3: '#13b3a6', w1: '#ffd5ef', w2: '#cff7f2' },
-                ocean:  { bg: '#03091a', gold: '#7fc8ff', blue: '#3f6bff', white: '#e6f0ff', pink: '#9ef0ff', ink1: '#2a54d9', ink2: '#1c9bd6', i1: '#122a80', i2: '#3b78f5', i3: '#16b5d8', w1: '#d3defd', w2: '#d6f6fc' },
-                mono:   { bg: '#000000', gold: '#ffffff', blue: '#9a9a9a', white: '#d0d0d0', pink: '#ffffff', ink1: '#222222', ink2: '#777777' }, i1: '#1e1e1e', i2: '#6b6b6b', i3: '#9c9c9c', w1: '#e4e4e4', w2: '#f6f6f6' };
-  const CYCLE = ['night', 'zoop', 'aurora', 'ocean', 'ember'], CYC_HOLD = 34000, CYC_FADE = 6000;
+  // v2.1: every palette carries a curated three-ink iris set for the white eye: ink1 outer iris, ink2 inner iris (the
+  // central ring of a real eye), ink3 accent (collarette, crypts, ruff), plus three night pens (gold, blue, pink) for the dark eye.
+  const PAL = { night:  { bg: '#0b0b0d', gold: '#f3c544', blue: '#4fd2ff', white: '#f4f4f4', pink: '#ff5aa8', ink1: '#1673c9', ink2: '#d99a00', ink3: '#0b2f5c' },
+                paper:  { bg: '#ffffff', gold: '#f2c200', blue: '#00a3d9', white: '#111111', pink: '#e2237f', ink1: '#1673c9', ink2: '#d99a00', ink3: '#0b2f5c' },
+                gracie: { bg: '#0b0b0d', gold: '#ff8a1f', blue: '#ffd166', white: '#f4f4f4', pink: '#ff5a3c', ink1: '#e8650a', ink2: '#f5b301', ink3: '#2a1606' },
+                ember:  { bg: '#120806', gold: '#ffb347', blue: '#ff5a3c', white: '#ffe9d6', pink: '#ff7aa2', ink1: '#c2410c', ink2: '#f59e0b', ink3: '#5c1a07' },
+                aurora: { bg: '#05100f', gold: '#9dff8a', blue: '#33e0c8', white: '#e4fff8', pink: '#b58cff', ink1: '#0d9488', ink2: '#65a30d', ink3: '#5b21b6' },
+                zoop:   { bg: '#160a1f', gold: '#ff8fd0', blue: '#5ff2e6', white: '#fff0fb', pink: '#ffd166', ink1: '#db2777', ink2: '#0fb5a5', ink3: '#5b1240' },
+                ocean:  { bg: '#03091a', gold: '#7fc8ff', blue: '#3f6bff', white: '#e6f0ff', pink: '#9ef0ff', ink1: '#1d4ed8', ink2: '#0891b2', ink3: '#0b1f4d' },
+                galaxy: { bg: '#0a0614', gold: '#f0abfc', blue: '#22d3ee', white: '#f5f3ff', pink: '#a78bfa', ink1: '#6d28d9', ink2: '#db2777', ink3: '#1e1b4b' },
+                mono:   { bg: '#000000', gold: '#ffffff', blue: '#9a9a9a', white: '#d0d0d0', pink: '#ffffff', ink1: '#3a3a3a', ink2: '#8a8a8a', ink3: '#000000' } };
+  const CYCLE = ['night', 'galaxy', 'zoop', 'aurora', 'ocean', 'gracie', 'ember'], CYC_HOLD = 34000, CYC_FADE = 6000;
   function lightOf(p) { return Object.assign({}, p, { bg: '#ffffff', gold: p.ink2, blue: p.ink1, white: '#111111' }); }
   function palAt(t) { const c = CYC_HOLD + CYC_FADE, i = Math.floor(t / c) % CYCLE.length, u = ease.io(clamp(((t % c) - CYC_HOLD) / CYC_FADE, 0, 1));
     const A = PAL[CYCLE[i]], B = PAL[CYCLE[(i + 1) % CYCLE.length]], o = {}; for (const k in A) o[k] = mix(A[k], B[k], u); return o; }
@@ -342,65 +346,78 @@
   const EYE_LIGHT = { rim: '#000000', white: '#ffffff', shade: SHADE, hatch: '#8d95a1', pupil: '#000000', limbal: '#1a1a1a', glint: '#ffffff' };
   function inv(c) { return '#' + c.slice(1).match(/../g).map(h => (255 - parseInt(h, 16)).toString(16).padStart(2, '0')).join(''); }
   const EYE_DARK = Object.assign(Object.fromEntries(Object.entries(EYE_LIGHT).map(([k, v]) => [k, inv(v)])), { glint: '#ffffff' });
-  // the iris (v4.2, Sid: "we can do a lot better with iris visuals"): a real iris anatomy, all plotted strokes.
-  //   two-tone cel wash (outer ciliary zone, inner pupillary zone) | 36 fine inner fibres | a lobed collarette |
-  //   72 outer fibres whose path flows through four exact fields (twist, log spiral, interlaced zigzag, crossed lattice),
-  //   each held 6 s and crossfaded 3 s with a raised cosine | 9 crypts (lens loops) drifting round | limbal furrows + double ring.
-  //   Three inks per palette (deep, mid, accent). Twist, waviness and lobe count each drift on their own slow clock.
-  const IRIS = 0.76, PUPK = 0.7, FIB = 72;
-  function iris(P, cx, cy, R, E, pal, dark) {
+  // the iris (v2.1): parametric and plotted, in seven layers like a real eye, all painted on the ball so it turns with it.
+  //  1 a two-tone wash (inner ring warm, outer cool: the palette's ink2 and ink1); 2 72 radial fibres, long and short in turn,
+  //  each two-coloured (ink2 inside the collarette, ink1 outside); 3 twelve crypts, lens-shaped loops between the fibres;
+  //  4 a scalloped pupillary ruff hugging the pupil; 5 the collarette, a wavy ring whose lobe count drifts; 6 two broken
+  //  contraction furrows near the edge; 7 a double limbal ring. The fibres flow through four exact fields (twist, log spiral,
+  //  guilloche zigzag, crossed moire), 6 s each with a 3 s raised-cosine crossfade; every other number drifts on its own slow
+  //  sine clock, so the iris is never the same twice and never jumps.
+  const IRIS = 0.76, PUPK = 0.7, FIB = 72, COLL = 0.47;
+  function iris(P, cx, cy, R, E, inks, dark) {
     const op = P.pattern === undefined ? 1 : P.pattern; if (op <= 0.02 || R < 12) return '';
-    const T = P.ptime === undefined ? P.abs / 1000 : P.ptime, pr = ballProj(P, cx, cy, R), grow = P.irisGrow === undefined ? 1 : P.irisGrow;
-    const lis = P.state === 'listening' ? (P.hearLv || 0) : 0, PI2 = 2 * Math.PI;
-    const deep = pal.i1 || '#0b4f8a', midc = pal.i2 || '#1aa3d9', acc = pal.i3 || '#e0a800';
-    const washO = dark ? mix(deep, '#000000', 0.45) : (pal.w1 || '#cdeaf7'), washI = dark ? mix(deep, '#000000', 0.15) : (pal.w2 || '#fff1c9');
-    const sDeep = dark ? midc : deep, sMid = dark ? acc : midc, sAcc = dark ? '#ffffff' : acc;
-    const twist = 0.9 * Math.sin(T * 0.23) + 0.5 * Math.sin(T * 0.071 + 1), wav = 0.02 + 0.015 * Math.sin(T * 0.37) + 0.04 * lis;
-    const kf = 9 + 3 * Math.sin(T * 0.05), k1 = Math.floor(kf), kw = kf - k1;
-    const r0 = 0.3 * grow, r1 = (IRIS - 0.04) * grow;
-    const rcA = a => (0.5 + 0.028 * ((1 - kw) * Math.sin(k1 * a + T * 0.4) + kw * Math.sin((k1 + 1) * a + T * 0.4))) * grow;   // collarette
-    const circ = (r, f, n) => { n = n || 120; let d = ''; for (let j = 0; j <= n; j++) { const a = j / n * PI2, rr = f ? f(a) : r; d += (j ? 'L' : 'M') + pr(rr * Math.cos(a), rr * Math.sin(a)); } return d; };
+    const T = P.ptime === undefined ? P.abs / 1000 : P.ptime, pr = ballProj(P, cx, cy, R), g = P.irisGrow === undefined ? 1 : P.irisGrow;
+    const lis = P.state === 'listening' ? (P.hearLv || 0) : 0, pupR = 0.36 * (P.sc || 1);
+    const twist = 0.9 * Math.sin(T * 0.23) + 0.5 * Math.sin(T * 0.071 + 1), wav = 0.022 + 0.018 * Math.sin(T * 0.37) + 0.04 * lis;
+    const kf = 7 + 3 * Math.sin(T * 0.05), k1 = Math.floor(kf), kw = kf - k1, r0 = 0.3, rE = (IRIS - 0.04) * g;
     const cyc = 9, ph = T / cyc, fa = Math.floor(ph) % 4, fb = (fa + 1) % 4, u = clamp(((ph % 1) * cyc - 6) / 3, 0, 1), wb = 0.5 - 0.5 * Math.cos(Math.PI * u);
     const FIELD = [
-      (i, r, rc) => twist * (r - rc) * 1.4 + wav * Math.sin(10 * Math.PI * r + T * 1.3 + i * 0.7),
-      (i, r, rc) => (1.4 + 0.4 * Math.sin(T * 0.2)) * Math.log(r / rc),
-      (i, r, rc) => 0.085 * Math.sin(14 * Math.PI * (r - rc) + (i % 2) * Math.PI + T * 0.9),
-      (i, r, rc) => (i % 2 ? 1 : -1) * (0.9 + 0.3 * Math.sin(T * 0.3)) * (r - rc),
+      (i, r) => twist * (r - r0) + wav * Math.sin(9 * Math.PI * r + T * 1.3 + i * 0.7),
+      (i, r) => (1.6 + 0.4 * Math.sin(T * 0.2)) * Math.log(r / r0) + wav * 0.5 * Math.sin(6 * Math.PI * r - T),
+      (i, r) => 0.1 * Math.sin(12 * Math.PI * (r - r0) + (i % 2) * Math.PI + T * 0.9),
+      (i, r) => (i % 2 ? 1 : -1) * (1.1 + 0.3 * Math.sin(T * 0.3)) * (r - r0),
     ];
-    // outer fibres, coloured in three runs so the zone reads deep at the rim and bright near the collarette
-    const fo = ['', '', ''];
-    for (let i = 0; i < FIB; i++) { const a0 = i / FIB * PI2 + T * 0.04, rc = rcA(a0); let d = '';
-      for (let j = 0; j <= 16; j++) { const r = rc + (r1 - rc) * j / 16, a = a0 + (1 - wb) * FIELD[fa](i, r, rc) + wb * FIELD[fb](i, r, rc); d += (j ? 'L' : 'M') + pr(r * Math.cos(a), r * Math.sin(a)); }
-      fo[i % 3] += d; }
-    // inner fibres: short, fine, gently counter-turning
-    let fi = '';
-    for (let i = 0; i < 36; i++) { const a0 = i / 36 * PI2 - T * 0.06, rc = rcA(a0); let d = '';
-      for (let j = 0; j <= 6; j++) { const r = r0 + (rc - r0) * j / 6, a = a0 - 0.35 * twist * (r - r0) + 0.03 * Math.sin(T + i); d += (j ? 'L' : 'M') + pr(r * Math.cos(a), r * Math.sin(a)); }
-      fi += d; }
-    // crypts: small lens-shaped loops in the outer zone, drifting slowly round
-    let cr = '';
-    for (let c = 0; c < 9; c++) { const ac = c / 9 * PI2 + T * 0.03 + 0.3 * Math.sin(c * 2.1), rr = (0.56 + 0.05 * Math.sin(c * 1.7 + T * 0.2)) * grow, L = 0.06 * grow, Wd = 0.016 * grow; let d = '';
-      for (let j = 0; j <= 14; j++) { const t = j / 14 * PI2, along = L * Math.cos(t), across = Wd * Math.sin(t);
-        const x = (rr + along) * Math.cos(ac) - across * Math.sin(ac), y = (rr + along) * Math.sin(ac) + across * Math.cos(ac); d += (j ? 'L' : 'M') + pr(x, y); }
-      cr += d; }
-    // limbal furrows: short ticks just inside the rim
-    let fu = '';
-    for (let i = 0; i < 96; i++) { const a = i / 96 * PI2 + T * 0.02, ra = r1 - 0.025 * grow * (i % 2 ? 0.6 : 1), rb = r1 + 0.01 * grow; fu += 'M' + pr(ra * Math.cos(a), ra * Math.sin(a)) + 'L' + pr(rb * Math.cos(a), rb * Math.sin(a)); }
-    return `<g opacity="${f2(op)}"><path d="${circ(IRIS * grow)}Z" fill="${washO}"/><path d="${circ(0, rcA)}Z" fill="${washI}"/>` +
+    const ang = (i, r) => i / FIB * 2 * Math.PI + T * 0.05 + (1 - wb) * FIELD[fa](i, r) + wb * FIELD[fb](i, r);
+    const P2 = (r, a) => pr(r * Math.cos(a), r * Math.sin(a));
+    const circ = (r, f, a0, a1, n) => { a0 = a0 || 0; a1 = a1 === undefined ? 2 * Math.PI : a1; n = n || 96; let d = ''; for (let j = 0; j <= n; j++) { const a = a0 + (a1 - a0) * j / n; d += (j ? 'L' : 'M') + P2(f ? f(a) : r, a); } return d; };
+    const collR = a => (COLL + 0.03 * ((1 - kw) * Math.sin(k1 * a + T * 0.4) + kw * Math.sin((k1 + 1) * a + T * 0.4))) * g;
+    // 2 fibres, split at the collarette into two inks
+    const fin = ['', ''], fout = ['', ''];
+    for (let i = 0; i < FIB; i++) { const long = i % 2 === 0, rEnd = long ? rE : r0 + (rE - r0) * (0.62 + 0.12 * Math.sin(T * 0.3 + i)); let di = '', dO = '';
+      const n = 12; let started = false;
+      for (let j = 0; j <= n; j++) { const r = r0 + (rEnd - r0) * j / n, a = ang(i, r), q = P2(r, a);
+        if (r <= collR(a)) di += (di ? 'L' : 'M') + q; else { if (!started && di) dO += 'M' + q; else dO += (dO ? 'L' : 'M') + q; started = true; } }
+      fin[i % 2] += di; fout[i % 2] += dO; }
+    // 3 crypts: lens loops riding the fibre field just outside the collarette
+    let crypts = ''; const NC = 12;
+    for (let k = 0; k < NC; k++) { const rc = (0.58 + 0.03 * Math.sin(T * 0.21 + k * 1.3)) * g, ac = ang(Math.round(k * FIB / NC), rc) + Math.PI / FIB, len = 0.06 + 0.02 * Math.sin(T * 0.17 + k), wid = 0.045 + 0.015 * Math.sin(T * 0.13 + k * 2.1);
+      let d = ''; for (let j = 0; j <= 24; j++) { const s2 = j / 24 * 2 * Math.PI, r = rc + len * Math.cos(s2), a = ac + wid * Math.sin(s2) * Math.pow(Math.abs(Math.sin(s2)), 0.2) / Math.max(0.3, r); d += (j ? 'L' : 'M') + P2(r, a); }
+      crypts += d + 'Z'; }
+    // 4 pupillary ruff: tight scallops round the pupil
+    const ruff = circ(0, a => pupR + 0.035 + 0.012 * Math.sin(40 * a + T * 1.1), 0, 2 * Math.PI, 160);
+    // 6 contraction furrows: broken rings, slowly turning
+    let furrows = ''; [0.67, 0.71].forEach((rf, m) => { for (let k = 0; k < 5; k++) { const a0 = k / 5 * 2 * Math.PI + T * (m ? -0.04 : 0.03) + m, a1 = a0 + 0.8; furrows += circ(0, a => rf * g + 0.006 * Math.sin(11 * a + T), a0, a1, 24); } });
+    const washO = mix(inks[0], E.white, dark ? 0.6 : 0.68), washI = mix(inks[1], E.white, dark ? 0.5 : 0.55);
+    const cam = P.lens > 0.5;
+    return `<g opacity="${f2(op)}"><path d="${circ(IRIS * g)}Z" fill="${washO}"/><path d="${circ(0, collR)}Z" fill="${washI}"/>` +
       `<g fill="none" stroke-linecap="round" stroke-linejoin="round">` +
-      `<path d="${fo[0]}" stroke="${sDeep}" stroke-width="0.75"/><path d="${fo[1]}" stroke="${sMid}" stroke-width="0.7"/><path d="${fo[2]}" stroke="${mix(sDeep, sMid, 0.5)}" stroke-width="0.6"/>` +
-      `<path d="${fi}" stroke="${sAcc}" stroke-width="0.6"/><path d="${cr}" stroke="${sDeep}" stroke-width="0.6"/>` +
-      `<path d="${circ(0, rcA)}" stroke="${sAcc}" stroke-width="1.4"/><path d="${fu}" stroke="${sDeep}" stroke-width="0.5" opacity="0.8"/>` +
-      `<path d="${circ(IRIS * grow)}" stroke="${P.lens > 0.5 ? sAcc : E.limbal}" stroke-width="${P.lens > 0.5 ? '2.8' : '2.4'}"/><path d="${circ((IRIS - 0.03) * grow)}" stroke="${E.limbal}" stroke-width="0.7"/></g></g>`;
+      `<path d="${fout[0]}" stroke="${inks[0]}" stroke-width="0.85"/><path d="${fout[1]}" stroke="${mix(inks[0], E.white, 0.25)}" stroke-width="0.7"/>` +
+      `<path d="${fin[0]}" stroke="${inks[1]}" stroke-width="0.85"/><path d="${fin[1]}" stroke="${mix(inks[1], E.white, 0.25)}" stroke-width="0.7"/>` +
+      `<path d="${crypts}" stroke="${inks[2]}" stroke-width="0.8" fill="${mix(inks[0], E.white, 0.55)}"/>` +
+      `<path d="${furrows}" stroke="${inks[2]}" stroke-width="0.8" opacity="0.8"/>` +
+      `<path d="${circ(0, collR, 0, 2 * Math.PI, 160)}" stroke="${inks[2]}" stroke-width="1.3"/>` +
+      `<path d="${ruff}" stroke="${inks[2]}" stroke-width="1"/>` +
+      `<path d="${circ(IRIS * g)}" stroke="${cam ? inks[1] : E.limbal}" stroke-width="${cam ? '2.6' : '2.4'}"/><path d="${circ((IRIS - 0.03) * g)}" stroke="${cam ? inks[1] : inks[2]}" stroke-width="0.9"/></g>` +
+      `</g>`;
+  }
+  // the photo moment: a camera aperture closes over the iris (six blades), snaps open, and a flash ring leaves the eye
+  function shutter(P, pr, E, g) {
+    const sh = P.shut || 0; if (sh <= 0.01) return '';
+    const n = 6, rot = sh * 0.9, ra = Math.max(0.001, IRIS * g * (1 - sh)), RR = IRIS * g;
+    let hex = ''; for (let k = 0; k <= n; k++) { const a = rot + k / n * 2 * Math.PI; hex += (k ? 'L' : 'M') + pr(ra * Math.cos(a), ra * Math.sin(a)); }
+    let ring = ''; for (let j = 0; j <= 72; j++) { const a = -j / 72 * 2 * Math.PI; ring += (j ? 'L' : 'M') + pr(RR * Math.cos(a), RR * Math.sin(a)); }
+    let blades = ''; for (let k = 0; k < n; k++) { const a = rot + k / n * 2 * Math.PI, b = a + Math.PI / 2.2;
+      let d = ''; for (let j = 0; j <= 10; j++) { const t = j / 10, r = ra + (RR - ra) * t, aa = a + (b - a) * t * t * (RR > ra ? 1 : 0); d += (j ? 'L' : 'M') + pr(r * Math.cos(aa), r * Math.sin(aa)); } blades += d; }
+    return `<path d="${ring}Z${hex}Z" fill="#141414" fill-rule="evenodd"/><path d="${blades}" stroke="#5a5a5a" stroke-width="1" fill="none"/>`;
   }
   function orb(cx, cy, ro, P, id, voice) {
     const rw = ro - RIM * ro / RO, o = rw * 0.19, dark = !!(P && P.dark), E = dark ? EYE_DARK : EYE_LIGHT;
-    const ipal = (P && P.pal) || PAL.night;
+    const inks = P && P.pal ? (dark ? [P.pal.blue, P.pal.gold, P.pal.pink] : [P.pal.ink1, P.pal.ink2, P.pal.ink3]) : ['#1673c9', '#d99a00', '#0b2f5c'];
     let inner = '';
     if (P) { const bars = voice === 'bars' && P.wave > 0, fade = bars ? 1 - P.wave : 1;
              const Q = Object.assign({}, P, { sx: (P.sx || 1) * PUPK, sy: (P.sy || 1) * PUPK, pattern: (P.pattern === undefined ? 1 : P.pattern) * fade });
-             inner = iris(Q, cx, cy, rw, E, ipal, dark) +
-               (!bars || P.wave < 1 ? `<g opacity="${f2(fade)}"><path d="${pupilPath(Q, cx, cy, rw)}" fill="${E.pupil}"/>` +
+             inner = iris(Q, cx, cy, rw, E, inks, dark) +
+               (!bars || P.wave < 1 ? `<g opacity="${f2(fade)}"><path d="${pupilPath(Q, cx, cy, rw)}" fill="${E.pupil}"/>` + shutter(Q, ballProj(Q, cx, cy, rw), E, 1) +
                  `<ellipse cx="${f2(cx - rw * 0.3)}" cy="${f2(cy - rw * 0.34)}" rx="${f2(rw * 0.11)}" ry="${f2(rw * 0.065)}" transform="rotate(-32 ${f2(cx - rw * 0.3)} ${f2(cy - rw * 0.34)})" fill="${E.glint}" opacity="${f2(0.95 * Q.pattern)}"/>` +
                  `<circle cx="${f2(cx - rw * 0.16)}" cy="${f2(cy - rw * 0.24)}" r="${f2(rw * 0.025)}" fill="${E.glint}" opacity="${f2(0.95 * Q.pattern)}"/></g>` : '') + (bars ? waveform(P, cx, cy, rw) : ''); }
     return `<defs><clipPath id="${id}"><circle cx="${f2(cx)}" cy="${f2(cy)}" r="${f2(rw)}"/></clipPath></defs>` +
@@ -488,6 +505,10 @@
     const hd = opts.halo ? c(4.75, 5.2) : 0; if (hd > 0) s += halo(CX, HY, 1, pal, hd < 1 ? hd : undefined);
     return s;
   }
+  function flashRing(P, pal) {             // after the shutter opens: two rings race out from the eye and fade (420-1000 ms)
+    if (!(P.flash >= 400)) return ''; const u = clamp((P.flash - 400) / 600, 0, 1); if (u >= 1) return ''; const e = ease.out(u);
+    return [0, 0.18].map(d => { const v = clamp((e - d) / (1 - d), 0, 1); return v > 0 ? `<circle cx="${CX}" cy="${CY}" r="${f2(RO + 2 + v * 22)}" fill="none" stroke="${pal.gold}" stroke-width="${f2(2.4 * (1 - v) + 0.4)}" opacity="${f2(1 - v)}"/>` : ''; }).join('');
+  }
   function svg(P, opts) {
     opts = opts || {};
     // palette (opts.bg) x mode (opts.mode light|dark). Old names still work: 'night' = classic dark, 'paper' = classic light.
@@ -505,7 +526,7 @@
       const eyeBits = k < 1 ? orb(CX, CY, Math.max(ro, 0.1), P, 'e' + (opts.uid || 0), opts.voice) : '';
       body = (showWorld ? world(P, pal, { cutR, halo: !!opts.halo }) : '') + (opts.shadow === false ? '' : castShadow(P, pal)) +
         `<g transform="translate(0 ${f2(P.dy)}) rotate(${f2(P.tilt)} ${CX} ${CY})">${ripples(P, CX, CY, Math.max(ro, (opts.voice === 'scope' ? SC_OUT + SC_AMP : LACE_OUT + LACE_AMP * P.level) * k), pal)}${opts.halo ? halo(CX, HY, P.halo, pal) : ''}` +
-        (k < 1 ? `<g opacity="${f2(1 - k)}">${eyeBits}</g>` : '') + (opts.voice === 'scope' ? scope : lace)(Object.assign({}, P, { wave: k }), pal, CX, CY) + `</g>`;
+        (k < 1 ? `<g opacity="${f2(1 - k)}">${eyeBits}</g>` : '') + (opts.voice === 'scope' ? scope : lace)(Object.assign({}, P, { wave: k }), pal, CX, CY) + flashRing(P, pal) + `</g>`;
     }
     const cap = opts.caption ? `<rect x="10" y="248" width="220" height="26" rx="13" fill="#fff"/><text x="120" y="266" font-family="Space Mono, ui-monospace, monospace" font-size="13" text-anchor="middle" fill="#000">${String(opts.caption).replace(/[<&>]/g, ch => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;' }[ch]))}</text>` : '';
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${opts.width || W}" height="${opts.height || H}"><title>Shadow's eye: ${String(P.state).replace(/[<&>]/g, '')}</title><rect width="${W}" height="${H}" fill="${pal.bg}"/>${body}${cap}</svg>`;
@@ -600,7 +621,7 @@
       if (!on) {
         st.pCam = null; clearTimeout(st.camT);
         if (st.cam) st.cam.getTracks().forEach(t => t.stop()); st.cam = null; st.prev = null;
-        eye.cam(false); eye.look(0, 0); if (eye.state === 'seeing' || eye.state === 'snap') eye.set('idle'); idleLoop(); return Promise.resolve(false);
+        eye.cam(false); eye.look(0, 0); if (eye.state === 'seeing') eye.set('idle'); idleLoop(); return Promise.resolve(false);   // v4.3: a running 'snap' is left to finish
       }
       if (st.cam) return Promise.resolve(true);
       if (st.pCam) return st.pCam;
@@ -705,13 +726,13 @@
 })(window);
 </script>
 <script>
-// Shadow's eye app (Claude - Rabbit R1): Gracie's v2 glass eye (shadow-eye.js + shadow-eye-r1.js above) driven by the app.
+// Shadow's eye app (Claude - Rabbit R1): Gracie's v2.1 glass eye (shadow-eye.js + shadow-eye-r1.js above) driven by the app.
 // Controls (Sid, 13 Dec):  first press or tap = wake.  Press = photo.  Double press = start / stop recording.
-//   Hold = talk.  Scroll or swipe left/right = change Shadow.  Swipe up = dark mode (inverted).
+//   Hold = talk.  Scroll or swipe left/right = change Shadow.  Swipe up = light / dark.
 // Email path unchanged: ?mail=<Apps Script /exec>&ms=<secret>, remembered on the device. ?talk=1 = speak back (Code v2/v3 + key).
-// Other settings: ?shadow=<mode key>  ?bg=<palette>  ?mode=night|light|dark  ?audio=0 (recording without sound)
+// Other settings: ?shadow=<mode key>  ?bg=<palette>  ?mode=light|dark (dark = default; ?mode=invert = the inverted black glass eye)  ?audio=0 (recording without sound)
 (function () {
-  const VERSION = 'v4.2';                     // shown under the eye while asleep and for a moment after waking
+  const VERSION = 'v4.3';                     // shown under the eye while asleep and for a moment after waking
   const q = new URLSearchParams(location.search);
   const CFG = { mail: q.get('mail') || '', secret: q.get('ms') || '', talk: q.get('talk') === '1', photoWaitMs: 20000, sttWaitMs: 7000,
                 recMaxMin: 30, recMaxPhotos: 20, recAudio: q.get('audio') !== '0', recSegMs: 45000 };
@@ -725,17 +746,18 @@
   const MODES = [
     { key: 'shadow',   label: 'Shadow',       bg: 'cycle',  tag: '' },
     { key: 'art',      label: 'Art Machines', bg: 'ember',  tag: '[Art]' },
-    { key: 'gracie',   label: 'Gracie',       bg: 'aurora', tag: '[Gracie]' },
+    { key: 'gracie',   label: 'Gracie',       bg: 'gracie', tag: '[Gracie]' },
     { key: 'social',   label: 'Social',       bg: 'zoop',   tag: '[Social]' },
-    { key: 'duet',     label: 'Duet',         bg: 'ocean',  tag: '[Duet]' },
+    { key: 'duet',     label: 'Duet',         bg: 'galaxy', tag: '[Duet]' },
     { key: 'feedback', label: 'Feedback',     bg: 'mono',   tag: '[Feedback]' },
   ];
-  let mi = 0, dark = false;
-  try { const k = q.get('shadow') || localStorage.getItem('shadow_mode'); const j = MODES.findIndex(m => m.key === k); if (j >= 0) mi = j; dark = q.get('mode') === 'dark' || localStorage.getItem('shadow_dark') === '1'; } catch (e) {}
+  let mi = 0, theme = 'dark';
+  const ENG = { dark: 'night', light: 'light', invert: 'dark' };   // our names -> the engine's mode names
+  try { const k = q.get('shadow') || localStorage.getItem('shadow_mode'); const j = MODES.findIndex(m => m.key === k); if (j >= 0) mi = j; const t = q.get('mode') || localStorage.getItem('shadow_theme'); if (ENG[t]) theme = t; } catch (e) {}
 
   const eye = ShadowEye.mount(document.getElementById('eye'), {
     bg: ShadowEye.palettes.includes(q.get('bg')) ? q.get('bg') : MODES[mi].bg,
-    mode: dark ? 'dark' : (['night', 'light'].includes(q.get('mode')) ? q.get('mode') : undefined),
+    mode: ENG[theme],
     voice: ['scope', 'bars'].includes(q.get('voice')) ? q.get('voice') : undefined, state: 'sleeping' });
   let pendingPhoto = null, pendingTimer = 0, waitingWords = false, sttTimer = 0, camNote = '', busy = false, held = false, awake = false;
   const senses = ShadowSenses.attach(eye, { ready: false, micMode: 'hold', onPhoto: b => { const f = senses._onPhoto; senses._onPhoto = null; if (f) f(b); },
@@ -747,7 +769,7 @@
     mi = (i + MODES.length) % MODES.length; eye.bg(MODES[mi].bg); store('shadow_mode', MODES[mi].key);
     if (announce) { tell(MODES[mi].label, 1400); if (!busy && !rec.on) { eye.set('curious'); settle('idle', 1600); } }
   }
-  function toggleDark() { dark = !dark; eye.mode(dark ? 'dark' : 'night'); store('shadow_dark', dark ? '1' : ''); tell(dark ? 'dark' : 'night', 1200); }
+  function toggleDark() { theme = theme === 'light' ? 'dark' : 'light'; eye.mode(ENG[theme]); store('shadow_theme', theme); tell(theme, 1200); }
   const tag = () => MODES[mi].tag ? MODES[mi].tag + ' ' : '';
 
   // ---- photos ----
@@ -763,28 +785,19 @@
   // 2. the photo itself drops in as a little print, holds, then shrinks away to the corner; 3. a badge says what happened.
   const fx = document.getElementById('fx'), flashEl = document.getElementById('flash'), thumb = document.getElementById('thumb'), badge = document.getElementById('badge');
   const smooth = x => { x = Math.max(0, Math.min(1, x)); return x * x * x * (x * (x * 6 - 15) + 10); };
-  function shutterFx() {
-    const t0 = performance.now(), D = 420, CXs = 120, CYs = 128, RR = 104;
-    (function frame() {
-      const t = (performance.now() - t0) / D, k = t < 0.5 ? smooth(t * 2) : smooth((1 - t) * 2);   // close, then open
-      let d = '';
-      for (let b = 0; b < 6; b++) {                     // each blade is a straight edge tangent to the opening, turned with k
-        const a = b / 6 * 2 * Math.PI + k * 0.9, open = RR * (1 - k * 0.98), e = 2.2 * RR;
-        const px = CXs + Math.cos(a) * open, py = CYs + Math.sin(a) * open, tx = -Math.sin(a), ty = Math.cos(a);
-        d += `M${px - tx * e} ${py - ty * e}L${px + tx * e} ${py + ty * e}L${px + tx * e + Math.cos(a) * e} ${py + ty * e + Math.sin(a) * e}L${px - tx * e + Math.cos(a) * e} ${py - ty * e + Math.sin(a) * e}Z`;
-      }
-      fx.innerHTML = t < 1 ? `<defs><clipPath id="ap"><circle cx="${CXs}" cy="${CYs}" r="${RR}"/></clipPath></defs>` +
-        `<g clip-path="url(#ap)" opacity="${(0.95 * Math.min(1, k * 3)).toFixed(2)}"><path d="${d}" fill="#141418" stroke="#f4f4f4" stroke-width="0.7" stroke-linejoin="round"/></g>` +
-        `<circle cx="${CXs}" cy="${CYs}" r="${RR}" fill="none" stroke="#f4f4f4" stroke-width="1" opacity="${Math.min(1, k * 3).toFixed(2)}"/>` : '';
-      if (t < 1) requestAnimationFrame(frame);
-    })();
-    flashEl.style.transition = 'none'; flashEl.style.opacity = '0.85';
+  let shutAt = 0;
+  function shutterFx() {                 // v4.3: the eye's own 'snap' (Gracie v2.1): six blades close over the iris, snap open, gold rings race out
+    shutAt = performance.now();          // senses.snap() sets the eye's 'snap' state; afterwards make sure it isn't left 'seeing'
+    setTimeout(() => { if (eye.state === 'seeing' && !senses.camOn) eye.set(rec.on ? 'idle' : 'happy'); }, 1400);
+    flashEl.style.transition = 'none'; flashEl.style.opacity = '0.55';
     requestAnimationFrame(() => { flashEl.style.transition = 'opacity 380ms ease-out'; flashEl.style.opacity = '0'; });
     try { const c = new (window.AudioContext || window.webkitAudioContext)(), o = c.createOscillator(), gn = c.createGain();   // a soft click
       o.frequency.value = 1800; gn.gain.setValueAtTime(0.12, c.currentTime); gn.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.08);
       o.connect(gn); gn.connect(c.destination); o.start(); o.stop(c.currentTime + 0.09); } catch (e) {}
   }
-  function photoFx(jpg, text) {
+  function photoFx(jpg, text) {           // wait until the shutter has opened (about 450 ms) so both read clearly
+    const wait = Math.max(0, shutAt + 450 - performance.now());
+    if (wait > 0) return void setTimeout(() => photoFx(jpg, text), wait);
     thumb.src = jpg; thumb.style.transition = 'none'; thumb.style.opacity = '0';
     thumb.style.transform = 'translate(-50%,-60%) rotate(-4deg) scale(0.6)';
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -809,7 +822,7 @@
   function takePhoto() {
     if (busy) return; busy = true;
     shoot().then(jpg => {
-      busy = false; pendingPhoto = jpg; photoFx(jpg, 'Photo taken'); eye.set('happy'); setTimeout(() => { if (pendingPhoto) eye.set('curious'); }, 1600);
+      busy = false; pendingPhoto = jpg; photoFx(jpg, 'Snap! Got it.'); setTimeout(() => { if (pendingPhoto && !busy) eye.set('happy'); }, 1300); setTimeout(() => { if (pendingPhoto && !busy) eye.set('curious'); }, 2900);
       tell('hold to add your voice', CFG.photoWaitMs);
       clearTimeout(pendingTimer); pendingTimer = setTimeout(() => sendMail(pendingPhoto, ''), CFG.photoWaitMs);
     }).catch(e => { busy = false; camNote = camNote || ('camera error: ' + (e && e.message)); eye.set('worried'); tell("camera didn't open", 2500); settle('idle', 2500); });
@@ -902,7 +915,7 @@
     if (rec.photos.length >= CFG.recMaxPhotos) { tell('that\'s ' + CFG.recMaxPhotos + ' photos', 1500); return; }
     rec.snapping = true;
     shoot().then(j => { rec.photos.push(j); photoFx(j, 'Photo ' + rec.photos.length + ' · recording'); eye.caption(recLine()); }, () => { camNote = camNote || 'camera error'; tell("camera didn't open", 1500); })
-      .finally(() => { rec.snapping = false; if (rec.on) eye.set('idle'); });
+      .finally(() => { rec.snapping = false; setTimeout(() => { if (rec.on && !rec.snapping) eye.set('idle'); }, 1300); });
   }
   function recStop() {
     if (!rec.on) return; const R0 = rec; R0.on = false;
@@ -964,4 +977,3 @@
   window.shadowApp = { version: VERSION, eye, senses, sendMail, recStart, recStop, useMode, toggleDark, get rec() { return rec; } };
 })();
 </script>
-</body></html>
