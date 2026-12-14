@@ -725,14 +725,227 @@
   root.ShadowSenses = { attach };
 })(window);
 </script>
+<script>/* art-eyes.js — the eight Art Machines eyes (SE01, pieces S2612-104..119) drawn live on the R1.
+ * Ported from Art Machines' eyekit.py + designs.py (same geometry as the app eye: rim R, white RW, iris 0.76, pupil 0.26,
+ * collarette 0.47, glint upper left). Thinned for a 240 px screen so line spacing stays >= 2x line width (README rule).
+ * Light = the white-paper edition, dark = the black-paper edition with the pupil inverted (white), so the two are full inversions.
+ * Each eye moves on the knob Art Machines named: A pupil dilation, B lathe phase, C counter-rotating moire, D drawn along its one line,
+ * E endless tunnel zoom, F tilt and yaw, G globe yaw with precessing orbits, H golden-angle drift. Flat eyes are painted on a ball
+ * that slowly looks around. API: ArtEyes.draw(ctx, key, tSeconds, { dark, pup, shut, flash }) on a 240 x 282 coordinate space. */
+(function (root) {
+  const W = 240, H = 282, CX = 120, CY = 128, R = 96, RW = R - 2.6, IRIS = 0.76, COLL = 0.47, BAND = 246, TAU = Math.PI * 2;
+  const PENS = { light: { bg: '#ffffff', 1: '#d99a00', 2: '#1673c9', 3: '#0b2f5c', 4: '#111111' },
+                 dark:  { bg: '#0b0b0d', 1: '#f3c544', 2: '#4fd2ff', 3: '#ff5aa8', 4: '#f4f4f4' } };
+  const LW = 0.8;
+  const LOOKS = [
+    { key: 'A', label: 'Seven-layer iris' }, { key: 'B', label: 'Guilloche iris' }, { key: 'C', label: 'Moiré sunflower' },
+    { key: 'D', label: 'One-line spiral' }, { key: 'E', label: 'The tunnel' }, { key: 'F', label: 'Ridgeline eyeball' },
+    { key: 'G', label: 'Hidden-line globe' }, { key: 'H', label: 'Golden-angle iris' } ];
+
+  // iris painted on a ball (eyekit.ball): u, v in RW units -> screen
+  function ball(yaw, pitch) {
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    return (u, v) => { const z = Math.sqrt(Math.max(0, 1 - u * u - v * v)), y1 = v * cp + z * sp, z1 = -v * sp + z * cp;
+                       return [CX + (u * cy + z1 * sy) * RW, CY + y1 * RW]; };
+  }
+  const gaze = t => ball(0.17 * Math.sin(t * 0.23) + 0.07 * Math.sin(t * 0.61), 0.11 * Math.sin(t * 0.19) + 0.04 * Math.sin(t * 0.47));
+  function polarTo(ctx, pr, fr, n, a0, a1) {          // r(theta) in RW units, as eyekit.polar
+    a0 = a0 || 0; a1 = a1 === undefined ? TAU : a1;
+    for (let j = 0; j <= n; j++) { const a = a0 + (a1 - a0) * j / n, r = fr(a), p = pr(r * Math.cos(a), r * Math.sin(a)); j ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
+  }
+  const circ = (ctx, pr, r, n) => polarTo(ctx, pr, () => r, n || 96);
+  function pen(ctx, P, k, fn, lw) { ctx.beginPath(); fn(); ctx.strokeStyle = P[k]; ctx.lineWidth = lw || LW; ctx.stroke(); }
+
+  // ---- the common frame: rim, hatched shade crescent, glint, limbal rings, pupil ----
+  function glintPath(ctx) {
+    ctx.ellipse(CX - 0.30 * RW, CY - 0.34 * RW, 0.11 * RW, 0.065 * RW, -32 * Math.PI / 180, 0, TAU);
+    ctx.moveTo(CX - 0.16 * RW + 0.025 * RW, CY - 0.24 * RW); ctx.arc(CX - 0.16 * RW, CY - 0.24 * RW, 0.025 * RW, 0, TAU);
+  }
+  function frame(ctx, P) {
+    pen(ctx, P, 4, () => { for (let k = 0; k < 3; k++) { ctx.moveTo(CX + R - 0.4 - k * 1.1, CY); ctx.arc(CX, CY, R - 0.4 - k * 1.1, 0, TAU); } }, 0.9);
+    const o = RW * 0.19; ctx.save();
+    ctx.beginPath(); ctx.arc(CX, CY, RW - 0.5, 0, TAU); ctx.clip();
+    ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.arc(CX - o * 0.25, CY - o, RW, 0, TAU); ctx.clip('evenodd');
+    pen(ctx, P, 4, () => { for (let k = -2 * R; k < 2 * R; k += 2.6) { ctx.moveTo(CX + k - R, CY - R); ctx.lineTo(CX + k + R, CY + R); } }, 0.6);
+    ctx.restore();
+  }
+  function clipNoGlint(ctx) { ctx.beginPath(); ctx.rect(0, 0, W, H); glintPath(ctx); ctx.clip('evenodd'); }
+  function glintFill(ctx, P, dark) { if (!dark) return; ctx.beginPath(); glintPath(ctx); ctx.fillStyle = P[4]; ctx.fill(); }
+  function limbal(ctx, P, pr) {
+    pen(ctx, P, 4, () => { circ(ctx, pr, IRIS, 120); circ(ctx, pr, IRIS + 1.3 / RW, 120); }, 0.9);
+    pen(ctx, P, 3, () => circ(ctx, pr, IRIS - 0.03, 120));
+  }
+  function pupil(ctx, P, pr, pup) { ctx.beginPath(); circ(ctx, pr, pup, 72); ctx.fillStyle = P[4]; ctx.fill(); }
+  // the photo moment on the art eye: six blades close over the iris and snap open, then two gold rings race out
+  function shutter(ctx, P, sh, flash, dark) {
+    if (sh > 0.01) {
+      const n = 6, rot = sh * 0.9, RR = IRIS * RW + 1.5, ra = Math.max(0.5, RR * (1 - sh));
+      ctx.beginPath(); ctx.arc(CX, CY, RR, 0, TAU);
+      for (let k = 0; k <= n; k++) { const a = rot + k / n * TAU; k ? ctx.lineTo(CX + ra * Math.cos(a), CY + ra * Math.sin(a)) : ctx.moveTo(CX + ra * Math.cos(a), CY + ra * Math.sin(a)); }
+      ctx.fillStyle = dark ? '#f4f4f4' : '#141414'; ctx.fill('evenodd');
+      pen(ctx, { 4: '#7a7a7a' }, 4, () => { for (let k = 0; k < n; k++) { const a = rot + k / n * TAU, b = a + Math.PI / 2.2;
+        for (let j = 0; j <= 10; j++) { const t = j / 10, r = ra + (RR - ra) * t, aa = a + (b - a) * t * t; j ? ctx.lineTo(CX + r * Math.cos(aa), CY + r * Math.sin(aa)) : ctx.moveTo(CX + r * Math.cos(aa), CY + r * Math.sin(aa)); } } });
+    }
+    if (flash >= 0 && flash < 1) { const e = 1 - Math.pow(1 - flash, 3);
+      pen(ctx, { 4: dark ? '#f3c544' : '#d99a00' }, 4, () => { [0, 0.18].forEach(d => { const r = R + 4 + Math.max(0, e - d) * 40; ctx.moveTo(CX + r, CY); ctx.arc(CX, CY, r, 0, TAU); }); }, 2.2 * (1 - flash)); }
+  }
+
+  // ---- A: seven-layer iris (the avatar); knob: pupil dilation, the fibres start at the pupil so they stretch with it ----
+  function irisA(ctx, P, pr, t, pup) {
+    const FIB = 72, r0 = pup + 0.04, rE = IRIS - 0.04, twist = 0.9 + 0.15 * Math.sin(t * 0.3), wav = 0.03;
+    const ang = (i, r) => i / FIB * TAU + twist * (r - r0) + wav * Math.sin(9 * Math.PI * r + i * 0.7 + t * 0.6);
+    const coll = a => COLL + 0.03 * Math.sin(8 * a + 0.4 + t * 0.2);
+    const inner = [], outer = [];
+    for (let i = 0; i < FIB; i++) {
+      const rend = i % 2 === 0 ? rE : r0 + (rE - r0) * (0.80 + 0.12 * Math.sin(i)); let cur = null, ins = null;
+      for (let j = 0; j <= 16; j++) { const r = r0 + (rend - r0) * j / 16, a = ang(i, r), p = pr(r * Math.cos(a), r * Math.sin(a)), now = r <= coll(a);
+        if (now !== ins) { if (cur && !now) cur.push(p); cur = [p]; (now ? inner : outer).push(cur); ins = now; } else cur.push(p); }
+    }
+    for (let i = 0; i < FIB; i++) { const ra = COLL - 0.02, rb = rE - 0.03 * (i % 3); let cur = null;
+      for (let j = 0; j <= 12; j++) { const r = ra + (rb - ra) * j / 12, a = ang(i + 0.5, r);
+        if (r > coll(a) + 0.01) { const p = pr(r * Math.cos(a), r * Math.sin(a)); if (!cur) outer.push(cur = []); cur.push(p); } else cur = null; } }
+    const lines = L => L.forEach(l => { if (l.length > 1) { ctx.moveTo(l[0][0], l[0][1]); for (let k = 1; k < l.length; k++) ctx.lineTo(l[k][0], l[k][1]); } });
+    pen(ctx, P, 1, () => lines(inner)); pen(ctx, P, 2, () => lines(outer));
+    pen(ctx, P, 3, () => {
+      for (let k = 0; k < 12; k++) { const rc = 0.58 + 0.03 * Math.sin(k * 1.3), ac = ang(Math.round(k * FIB / 12), 0.58) + Math.PI / FIB;
+        const ln = 0.06 + 0.02 * Math.sin(k), wd = 0.045 + 0.015 * Math.sin(k * 2.1);
+        for (let j = 0; j <= 24; j++) { const s = j / 24 * TAU, r = rc + ln * Math.cos(s), a = ac + wd * Math.sin(s) * Math.pow(Math.abs(Math.sin(s)), 0.2) / Math.max(0.3, r);
+          const p = pr(r * Math.cos(a), r * Math.sin(a)); j ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); } }
+      polarTo(ctx, pr, coll, 200);
+      polarTo(ctx, pr, a => pup + 0.035 + 0.012 * Math.sin(40 * a), 480);
+      [0.67, 0.71].forEach((rf, m) => { for (let k = 0; k < 5; k++) { const a0 = k / 5 * TAU + m + (m ? -1 : 1) * t * 0.06; polarTo(ctx, pr, a => rf + 0.006 * Math.sin(11 * a), 24, a0, a0 + 0.8); } });
+    });
+  }
+  // ---- B: guilloche iris, rosette bands r = r0 + a sin(k theta + phase); knob: the phase turns like a lathe ----
+  function irisB(ctx, P, pr, t, pup) {
+    [[1, pup + 0.015, COLL, 13, 1], [2, COLL, IRIS - 0.015, 17, -1]].forEach(([k, a, b, kk, dir]) => {
+      const wl = TAU * (a + b) / 2 * RW / kk, copies = Math.max(4, Math.floor(wl / 2.4 / 1.2));
+      pen(ctx, P, k, () => { for (let c = 0; c < copies; c++) { const ph = c / copies * TAU + dir * t * 0.5; polarTo(ctx, pr, th => a + (b - a) * (0.5 + 0.5 * Math.sin(kk * th + ph)), 360); } });
+    });
+    pen(ctx, P, 3, () => { for (let c = 0; c < 4; c++) { const ph = c / 4 * TAU / 30 + t * 0.3; polarTo(ctx, pr, th => COLL + 0.07 * Math.sin(30 * th + ph) * (0.6 + 0.4 * Math.cos(5 * th + ph)), 720); } });
+  }
+  // ---- C: moire sunflower, two families of log spirals turning against each other + off-centre rings ----
+  function irisC(ctx, P, pr, t, pup) {
+    const n = 36, r0 = pup, r1 = IRIS;
+    ctx.save(); ctx.beginPath(); circ(ctx, pr, r1 - 0.005, 120); circ(ctx, pr, r0 + 0.005, 72); ctx.clip('evenodd');
+    [[1, 1, 0.16], [2, -1, -0.07]].forEach(([k, sgn, w]) => pen(ctx, P, k, () => {
+      for (let i = 0; i < n; i++) { const a0 = i / n * TAU + t * w;
+        for (let j = 0; j <= 30; j++) { const r = r0 * Math.pow(r1 / r0, j / 30), a = a0 + sgn * 1.55 * Math.log(r / r0), p = pr(r * Math.cos(a), r * Math.sin(a)); j ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); } } }));
+    pen(ctx, P, 3, () => { let rr = r0 * RW + 2;
+      while (rr < r1 * RW - 1.5) { const off = 1.6 * Math.sin(rr / 7 + t * 0.5) / RW, rq = rr / RW;
+        for (let j = 0; j <= 72; j++) { const a = j / 72 * TAU, p = pr(off + rq * Math.cos(a), -off * 0.6 + rq * Math.sin(a)); j ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
+        rr += 2.8 + 0.6 * Math.sin(rr / 4); } });
+    ctx.restore();
+  }
+  // ---- H: phyllotaxis iris (Vogel spiral dots); knob: nudge the golden angle and the spirals re-form ----
+  function irisH(ctx, P, pr, t, pup) {
+    const ga = Math.PI * (3 - Math.sqrt(5)) + 0.12 * Math.PI / 180 * Math.sin(t * 0.2), rin = (pup + 0.02) * RW, rout = (IRIS - 0.02) * RW, c = 2.5;
+    const by = { 1: [], 2: [], 3: [] };
+    for (let i = Math.floor((rin / c) ** 2); i < (rout / c) ** 2; i++) { const r = c * Math.sqrt(i), a = i * ga;
+      by[i % 21 === 0 ? 3 : r < COLL * RW ? 1 : 2].push([r / RW * Math.cos(a), r / RW * Math.sin(a), 0.45 + 0.6 * (r - rin) / (rout - rin)]); }
+    [1, 2, 3].forEach(k => pen(ctx, P, k, () => by[k].forEach(([u, v, d]) => { const p = pr(u, v); ctx.moveTo(p[0] + d, p[1]); ctx.arc(p[0], p[1], d, 0, TAU); })));
+  }
+  function flatEye(irisFn) {
+    return (ctx, P, t, o) => { const pr = gaze(t); frame(ctx, P); ctx.save(); clipNoGlint(ctx); irisFn(ctx, P, pr, t, o.pup); limbal(ctx, P, pr); pupil(ctx, P, pr, o.pup); ctx.restore(); glintFill(ctx, P, o.dark); };
+  }
+  // ---- E: the avatar at the end of a tunnel; knob: rings shrink by 1.06 and wrap, an endless zoom into the pupil ----
+  function eyeE(ctx, P, t, o) {
+    const q = 1.06, z = t * 0.45, n = Math.floor(z), ph = z - n;
+    ctx.save(); ctx.beginPath(); ctx.rect(4, 4, W - 8, BAND - 6); ctx.arc(CX, CY, R + 1.5, 0, TAU); ctx.clip('evenodd');
+    [2, 3].forEach(k => pen(ctx, P, k, () => { for (let i = 0, r; (r = (R + 3) * Math.pow(q, i - ph)) < 200; i++) { if ((i + n) % 2 !== k - 2) continue;
+      for (let j = 0; j <= 160; j++) { const a = j / 160 * TAU, rr = r * (1 + 0.03 * Math.sin(7 * a + (i + n) * 0.22)); j ? ctx.lineTo(CX + rr * Math.cos(a), CY + rr * Math.sin(a)) : ctx.moveTo(CX + rr * Math.cos(a), CY + rr * Math.sin(a)); } } }));
+    ctx.restore(); EYES.A(ctx, P, t, o);
+  }
+  // ---- F: ridgeline eyeball, hidden-line rows with a running horizon; knob: tilt and yaw ----
+  function eyeF(ctx, P, t, o) {
+    const tilt = 0.42 + 0.08 * Math.sin(t * 0.4), cx = CX + 7 * Math.sin(t * 0.3), spin = t * 0.15, fibN = 60, xs = [], hz = [];
+    for (let x = 6; x <= W - 6; x += 1) { xs.push(x); hz.push(1e9); }
+    const runs = { 1: [], 2: [], 3: [], 4: [] };
+    for (let y = 266; y >= 8; y -= 2.6) {
+      let cur = null, ck = -1;
+      for (let i = 0; i < xs.length; i++) { const dx = xs[i] - cx, dy = y - CY, rr = Math.hypot(dx, dy) / RW, th = Math.atan2(dy, dx);
+        const h = rr < 1 ? RW * 0.55 * Math.sqrt(1 - rr * rr) : 0, ir = rr < IRIS;
+        const cor = ir ? RW * 0.06 * Math.sqrt(Math.max(0, 1 - (rr / IRIS) ** 2)) : 0;
+        const fib = ir && rr > o.pup ? 1.5 * Math.cos(fibN * (th + spin + 0.9 * (rr - 0.3))) * Math.sin(Math.PI * (rr - o.pup) / (IRIS - o.pup)) : 0;
+        const pp = rr < o.pup ? -RW * 0.05 * Math.sqrt(1 - (rr / o.pup) ** 2) : 0;
+        const sy = y - tilt * (h + cor + fib + pp), vis = sy < hz[i] - 0.05 && sy < BAND - 2; if (sy < hz[i]) hz[i] = sy;
+        const k = !vis ? -1 : rr < o.pup ? 4 : rr < COLL ? 1 : rr < IRIS ? 2 : rr < 1 ? 4 : 3;
+        if (k !== ck) { cur = k > 0 ? [[xs[i], sy]] : null; if (cur) runs[k].push(cur); ck = k; } else if (cur) cur.push([xs[i], sy]); }
+    }
+    [3, 4, 2, 1].forEach(k => pen(ctx, P, k, () => runs[k].forEach(l => { if (l.length > 1) { ctx.moveTo(l[0][0], l[0][1]); for (let j = 1; j < l.length; j++) ctx.lineTo(l[j][0], l[j][1]); } })));
+  }
+  // ---- G: hidden-line globe with loxodrome iris fibres and three orbits; knob: the globe yaws and the orbits precess ----
+  function eyeG(ctx, P, t, o) {
+    const yaw = (24 + 32 * Math.sin(t * 0.25)) * Math.PI / 180, pit = (-14 + 7 * Math.sin(t * 0.31)) * Math.PI / 180, Rg = RW * 0.92;
+    const cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit);
+    const rot = (x, y, z) => { const y1 = y * cp - z * sp, z1 = y * sp + z * cp; return [x * cyw + z1 * syw, y1, -x * syw + z1 * cyw]; };
+    const sph = (pa, az) => [Math.sin(pa) * Math.cos(az), Math.sin(pa) * Math.sin(az), Math.cos(pa)];
+    function emit(pts, scale, hide) { let down = false;
+      for (const p of pts) { const q = rot(p[0], p[1], p[2]), sx = CX + q[0] * scale, sy = CY + q[1] * scale;
+        const vis = hide ? (q[2] > 0 || Math.hypot(sx - CX, sy - CY) > hide) : q[2] > 0;
+        if (vis) { down ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); down = true; } else down = false; } }
+    const aI = Math.asin(IRIS), aP = Math.asin(o.pup), aC = Math.asin(COLL), N = n => Array.from({ length: n + 1 }, (_, j) => j / n);
+    pen(ctx, P, 4, () => {
+      for (let lat = aI + 0.14; lat < Math.PI; lat += 15 * Math.PI / 180) emit(N(96).map(u => sph(lat, u * TAU)), Rg);
+      for (let m = 0; m < 24; m++) emit(N(30).map(u => sph(aI + (Math.PI - aI) * u, m / 24 * TAU)), Rg);
+      [aI, aI + 0.014].forEach(a => emit(N(120).map(u => sph(a, u * TAU)), Rg));
+    }, 0.6);
+    pen(ctx, P, 3, () => emit(N(120).map(u => sph(aC, u * TAU)), Rg));
+    pen(ctx, P, 1, () => { for (let i = 0; i < 60; i++) { const a0 = i / 60 * TAU; emit(N(12).map(u => { const s = aP + (aC - aP) * u; return sph(s, a0 + 2.2 * (s - aP)); }), Rg); } });
+    pen(ctx, P, 2, () => { for (let i = 0; i < 60; i++) { const a0 = i / 60 * TAU; emit(N(12).map(u => { const s = aC + (aI - aC) * u; return sph(s, a0 + 2.2 * (s - aP)); }), Rg); } });
+    pen(ctx, P, 3, () => [[62, 0.3, 1.18, 1], [-55, 1.9, 1.30, -1], [78, 4.0, 1.42, 1]].forEach(([ti, ph, rk, dir]) => {
+      const A = ti * Math.PI / 180, B = ph + dir * t * 0.18 * rk;
+      [0, 1.4].forEach(dr => emit(N(240).map(u => { const a = u * TAU, x = Math.cos(a), y = Math.sin(a) * Math.cos(A), z = Math.sin(a) * Math.sin(A), f = 1 + dr / (Rg * rk);
+        return [(x * Math.cos(B) - y * Math.sin(B)) * f, (x * Math.sin(B) + y * Math.cos(B)) * f, z * f]; }), Rg * rk, Rg)); }));
+    ctx.beginPath(); N(72).forEach((u, j) => { const q = rot(...sph(aP, u * TAU)); j ? ctx.lineTo(CX + q[0] * Rg, CY + q[1] * Rg) : ctx.moveTo(CX + q[0] * Rg, CY + q[1] * Rg); }); ctx.fillStyle = P[4]; ctx.fill();
+    pen(ctx, P, 4, () => { ctx.moveTo(CX + Rg, CY); ctx.arc(CX, CY, Rg, 0, TAU); ctx.moveTo(CX + Rg + 1.2, CY); ctx.arc(CX, CY, Rg + 1.2, 0, TAU); }, 0.9);
+  }
+  // ---- D: the avatar as one Archimedean line; amplitude follows the eye's darkness; knob: drawn along the line ----
+  const Dcache = {};
+  function eyeD(ctx, P, t, o) {
+    const key = o.dark ? 'dark' : 'light';
+    if (!Dcache.pts) {            // tone map: the seven-layer eye drawn once, blurred, read back
+      const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); EYES.A(g, PENS.light, 0, { pup: 0.26, dark: false });
+      const b = document.createElement('canvas'); b.width = W; b.height = H; const bg = b.getContext('2d'); bg.filter = 'blur(3px)'; bg.drawImage(c, 0, 0);
+      const img = bg.getImageData(0, 0, W, H).data, dk = (x, y) => { const i = (Math.min(H - 1, Math.max(0, y | 0)) * W + Math.min(W - 1, Math.max(0, x | 0))) * 4; return 1 - (img[i] + img[i + 1] + img[i + 2]) / 765; };
+      const pitch = 2.4, rmax = R + 1, turns = rmax / pitch, L = Math.PI * rmax * rmax / pitch, n = Math.floor(L / 0.45);
+      const xs = new Float32Array(n), ys = new Float32Array(n), dd = new Float32Array(n), rs = new Float32Array(n), th = new Float32Array(n), ss = new Float32Array(n);
+      let s = 0, px = CX, py = CY;
+      for (let i = 0; i < n; i++) { const tt = Math.sqrt(i / (n - 1)) * turns * TAU, r = pitch * tt / TAU, x = CX + r * Math.cos(tt), y = CY + r * Math.sin(tt);
+        s += Math.hypot(x - px, y - py); px = x; py = y; rs[i] = r; th[i] = tt; ss[i] = s; dd[i] = dk(x, y); }
+      const inside = Array.from(dd).filter((v, i) => rs[i] < R).sort((a, b) => a - b), lo = inside[Math.floor(inside.length * 0.05)], hi = inside[Math.floor(inside.length * 0.97)];
+      for (let i = 0; i < n; i++) { const d = rs[i] > R + 0.5 ? 0 : Math.min(1, Math.max(0, (dd[i] - lo) / Math.max(hi - lo, 1e-3)));
+        const rr = rs[i] + 0.62 * pitch * Math.pow(d, 0.8) * Math.sin(TAU * ss[i] / 3.2); xs[i] = CX + rr * Math.cos(th[i]); ys[i] = CY + rr * Math.sin(th[i]); }
+      Dcache.pts = { xs, ys, n };
+    }
+    const { xs, ys, n } = Dcache.pts, cyc = 13, u = (t % cyc) / 9, upto = Math.min(n - 1, Math.floor(n * Math.min(1, u) ** 0.85));
+    if (!Dcache[key] || Dcache[key].upto > upto) { const c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2; Dcache[key] = { c, g: c.getContext('2d'), upto: 0 }; }
+    const D = Dcache[key];
+    if (upto > D.upto) { const g = D.g; g.setTransform(2, 0, 0, 2, 0, 0); g.beginPath(); g.moveTo(xs[D.upto], ys[D.upto]); for (let i = D.upto + 1; i <= upto; i++) g.lineTo(xs[i], ys[i]);
+      g.strokeStyle = P[4]; g.lineWidth = 0.7; g.lineJoin = 'round'; g.stroke(); D.upto = upto; }
+    ctx.drawImage(D.c, 0, 0, W, H);
+    if (u < 1) { const p = [xs[upto], ys[upto]]; ctx.beginPath(); ctx.arc(p[0], p[1], 1.6, 0, TAU); ctx.fillStyle = P[1]; ctx.fill(); }   // the pen tip
+  }
+
+  const EYES = { A: flatEye(irisA), B: flatEye(irisB), C: flatEye(irisC), D: eyeD, E: eyeE, F: eyeF, G: eyeG, H: flatEye(irisH) };
+  function draw(ctx, key, t, o) {
+    o = Object.assign({ dark: false, pup: 0.26, shut: 0, flash: -1 }, o || {}); const P = o.dark ? PENS.dark : PENS.light;
+    ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, BAND); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, BAND); ctx.clip(); (EYES[key] || EYES.A)(ctx, P, t, o); shutter(ctx, P, o.shut, o.flash, o.dark); ctx.restore();
+  }
+  root.ArtEyes = { draw, LOOKS, PENS };
+})(window);
+</script>
 <script>
 // Shadow's eye app (Claude - Rabbit R1): Gracie's v2.1 glass eye (shadow-eye.js + shadow-eye-r1.js above) driven by the app.
 // Controls (Sid, 13 Dec):  first press or tap = wake.  Press = photo.  Double press = start / stop recording.
 //   Hold = talk.  Scroll or swipe left/right = change Shadow.  Swipe up = light / dark (dark inverts the whole eye, like dark Baby Shadow).
+//   Swipe down = next eye: the glass eye, then the eight Art Machines eyes A..H (SE01).
 // Email path unchanged: ?mail=<Apps Script /exec>&ms=<secret>, remembered on the device. ?talk=1 = speak back (Code v2/v3 + key).
-// Other settings: ?shadow=<mode key>  ?bg=<palette>  ?mode=light|dark (light = default: white glass eye, black pupil, white screen; dark = its inverse)  ?audio=0 (recording without sound)
+// Other settings: ?shadow=<mode key>  ?bg=<palette>  ?mode=light|dark (light = default: white glass eye, black pupil, white screen; dark = its inverse)  ?audio=0 (recording without sound)  ?look=glass|A..H
 (function () {
-  const VERSION = 'v4.4';                     // shown under the eye while asleep and for a moment after waking
+  const VERSION = 'v4.5';                     // shown under the eye while asleep and for a moment after waking
   const q = new URLSearchParams(location.search);
   const CFG = { mail: q.get('mail') || '', secret: q.get('ms') || '', talk: q.get('talk') === '1', photoWaitMs: 20000, sttWaitMs: 7000,
                 recMaxMin: 30, recMaxPhotos: 20, recAudio: q.get('audio') !== '0', recSegMs: 45000 };
@@ -755,8 +968,12 @@
   const ENG = { light: 'light', dark: 'dark' };   // v4.4 (Sid): dark is the inverse of light, the whole eye, like Baby Shadow / dark Baby Shadow
   try { const k = q.get('shadow') || localStorage.getItem('shadow_mode'); const j = MODES.findIndex(m => m.key === k); if (j >= 0) mi = j; const t = q.get('mode') || localStorage.getItem('shadow_theme44'); if (ENG[t]) theme = t; } catch (e) {}
 
+  const LOOKS = [{ key: 'glass', label: 'Glass eye' }].concat(ArtEyes.LOOKS);
+  let li = 0;
+  try { const k = q.get('look') || localStorage.getItem('shadow_look'); const j = LOOKS.findIndex(l => l.key === k); if (j >= 0) li = j; } catch (e) {}
+  const artOn = () => LOOKS[li].key !== 'glass';
   const eye = ShadowEye.mount(document.getElementById('eye'), {
-    bg: ShadowEye.palettes.includes(q.get('bg')) ? q.get('bg') : MODES[mi].bg,
+    bg: artOn() ? 'night' : ShadowEye.palettes.includes(q.get('bg')) ? q.get('bg') : MODES[mi].bg,
     mode: ENG[theme],
     voice: ['scope', 'bars'].includes(q.get('voice')) ? q.get('voice') : undefined, state: 'sleeping' });
   let pendingPhoto = null, pendingTimer = 0, waitingWords = false, sttTimer = 0, camNote = '', busy = false, held = false, awake = false;
@@ -766,10 +983,36 @@
   const tell = (t, ms) => { eye.caption(t); clearTimeout(tell.t); if (ms) tell.t = setTimeout(() => eye.caption(rec.on ? recLine() : ''), ms); };
   const settle = (s, ms) => setTimeout(() => { if (!busy && !held && !rec.on) eye.set(s || 'idle'); }, ms || 2500);
   function useMode(i, announce) {
-    mi = (i + MODES.length) % MODES.length; eye.bg(MODES[mi].bg); store('shadow_mode', MODES[mi].key);
+    mi = (i + MODES.length) % MODES.length; if (!artOn()) eye.bg(MODES[mi].bg); store('shadow_mode', MODES[mi].key);
     if (announce) { tell(MODES[mi].label, 1400); if (!busy && !rec.on) { eye.set('curious'); settle('idle', 1600); } }
   }
   function toggleDark() { theme = theme === 'light' ? 'dark' : 'light'; eye.mode(ENG[theme]); store('shadow_theme44', theme); tell(theme, 1200); }
+  // ---- the Art Machines eyes (v4.5): drawn on a canvas over the glass eye; the glass eye still shows while Shadow listens or speaks ----
+  const art = document.createElement('canvas'); art.style.cssText = 'position:fixed;pointer-events:none;opacity:0;transition:opacity 280ms';
+  document.getElementById('eye').after(art); const actx = art.getContext('2d');
+  function fitArt() { const s = Math.min(innerWidth / 240, innerHeight / 282), d = window.devicePixelRatio || 1;
+    art.width = Math.round(240 * s * d); art.height = Math.round(282 * s * d); art.style.width = 240 * s + 'px'; art.style.height = 282 * s + 'px';
+    art.style.left = (innerWidth - 240 * s) / 2 + 'px'; art.style.top = (innerHeight - 282 * s) / 2 + 'px'; fitArt.k = s * d; }
+  fitArt(); addEventListener('resize', fitArt);
+  const ART_HIDE = new Set(['sleeping', 'awaken', 'waking', 'listening', 'speaking']);
+  const PUP_T = { listening: 0.04, curious: 0.03, surprised: 0.06, happy: 0.02, excited: 0.04, love: 0.03, brave: 0.02, seeing: -0.04, thinking: -0.02, worried: -0.05, sad: -0.03, shy: -0.03 };
+  let pupV = 0.26, artLast = 0;
+  function artLoop(now) {
+    requestAnimationFrame(artLoop);
+    if (!artOn()) { art.style.opacity = '0'; return; }
+    if (now - artLast < 33) return; artLast = now;           // about 30 frames a second
+    const show = awake && !ART_HIDE.has(eye.state); art.style.opacity = show ? '1' : '0';
+    pupV += (0.26 + 0.022 * Math.sin(now / 1000 * 0.7) + (PUP_T[eye.state] || 0) - pupV) * 0.12;
+    const dt = shutAt ? now - shutAt : 1e9, ein = x => x * x * x, eout = x => 1 - Math.pow(1 - x, 3);
+    const shut = dt < 160 ? ein(dt / 160) : dt < 260 ? 1 : dt < 420 ? 1 - eout((dt - 260) / 160) : 0, flash = dt >= 420 && dt < 1000 ? (dt - 420) / 580 : -1;
+    actx.setTransform(fitArt.k, 0, 0, fitArt.k, 0, 0); actx.clearRect(0, 0, 240, 282);
+    ArtEyes.draw(actx, LOOKS[li].key, now / 1000, { dark: theme === 'dark', pup: pupV, shut, flash });
+  }
+  requestAnimationFrame(artLoop);
+  function nextLook(step) {
+    li = (li + (step || 1) + LOOKS.length) % LOOKS.length; store('shadow_look', LOOKS[li].key);
+    eye.bg(artOn() ? 'night' : MODES[mi].bg); tell(LOOKS[li].label, 1500);
+  }
   const tag = () => MODES[mi].tag ? MODES[mi].tag + ' ' : '';
 
   // ---- photos ----
@@ -868,7 +1111,7 @@
 
   // ---- extended recording: the eye stays up, Shadow keeps listening, press for photos, one email at the end ----
   let rec = { on: false };
-  const recLine = () => { const s = Math.round((Date.now() - rec.t0) / 1000); return '● rec ' + Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2) + (rec.photos.length ? ' · ' + rec.photos.length + ' photo' + (rec.photos.length > 1 ? 's' : '') : '') + (s < 6 ? ' · hold to stop' : ''); };
+  const recLine = () => { const s = Math.round((Date.now() - rec.t0) / 1000); return '● rec ' + Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2) + (rec.photos.length ? ' · ' + rec.photos.length + ' photo' + (rec.photos.length > 1 ? 's' : '') : '') + (s < 6 && !rec.photos.length ? ' · hold to stop' : ''); };
   function recStart() {
     if (rec.on || busy) return; clearTimeout(pendingTimer);
     rec = { on: true, t0: Date.now(), photos: pendingPhoto ? [pendingPhoto] : [], segs: [], chunks: [], recorder: null, waiting: 0, segTimer: 0, maxTimer: 0, snapping: false, wakeLock: null, clock: 0 };
@@ -947,11 +1190,12 @@
   addEventListener('pointerdown', e => { sw = { x: e.clientX, y: e.clientY }; });
   addEventListener('pointerup', e => { if (!sw || !awake) { sw = null; return; } const dx = e.clientX - sw.x, dy = e.clientY - sw.y; sw = null;
     if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) useMode(mi + (dx < 0 ? 1 : -1), true);
-    else if (dy < -40 && Math.abs(dy) > Math.abs(dx)) toggleDark(); });
+    else if (dy < -40 && Math.abs(dy) > Math.abs(dx)) toggleDark();
+    else if (dy > 40 && Math.abs(dy) > Math.abs(dx)) nextLook(1); });
   addEventListener('keydown', e => { if (e.repeat) return;              // laptop stand-ins
     if (e.key === 'Enter') press(); else if (e.code === 'Space') { e.preventDefault(); window.dispatchEvent(new Event('longPressStart')); }
     else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') useMode(mi + 1, true); else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') useMode(mi - 1, true);
-    else if (e.key === 'd') toggleDark(); });
+    else if (e.key === 'd') toggleDark(); else if (e.key === 'l') nextLook(1); });
   addEventListener('keyup', e => { if (e.code === 'Space') window.dispatchEvent(new Event('longPressEnd')); });
 
   // ---- wake: first press or tap ----
@@ -964,6 +1208,6 @@
     setTimeout(() => { awake = true; tell(VERSION + ' · hold to record', 2500); }, first ? 6500 : 2700);
   }
   ['pointerdown', 'keydown', 'sideClick', 'longPressStart'].forEach(n => addEventListener(n, wake, { once: true }));
-  window.shadowApp = { version: VERSION, eye, senses, sendMail, recStart, recStop, useMode, toggleDark, get rec() { return rec; } };
+  window.shadowApp = { version: VERSION, eye, senses, sendMail, recStart, recStop, useMode, toggleDark, nextLook, get look() { return LOOKS[li].key; }, get rec() { return rec; } };
 })();
 </script>
