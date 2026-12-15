@@ -1,0 +1,1594 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=240, height=282, initial-scale=1, user-scalable=no">
+<title>Pack Leader</title>
+<meta name="claude:search" content="A small game for a Rabbit R1 screen: a cartoon glass eye coaches the player through five daily quests, with treats, streaks, weekly trials and titles. Turn the wheel to pick a quest, press to mark it done, and watch treats fly into the counter. Works like a habit tracker or a dog-training clicker game.">
+<style>
+ html,body{margin:0;height:100%;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;background:#fff}
+ body.dark{background:#0b0b0d}
+ body.framed{background:#e9e6df;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;overflow:auto}
+ body.framed.dark{background:#1b1b1f}
+ #stage{position:relative;width:240px;height:282px;overflow:hidden;background:#fff}
+ body.dark #stage{background:#0b0b0d}
+ body.framed #stage{border-radius:18px;box-shadow:0 0 0 10px #ff6a13,0 0 0 11px #c44d00,0 18px 40px rgba(0,0,0,.35)}
+ #eye,#art,#hud,#fly{position:absolute;inset:0;width:100%;height:100%}
+ #art{pointer-events:none;opacity:0;transition:opacity 280ms}
+ #hud,#fly{pointer-events:none}
+ #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+ #wake{position:absolute;left:0;right:0;bottom:12px;text-align:center;font:12px 'Space Mono',ui-monospace,monospace;color:#111;opacity:.75}
+ body.dark #wake{color:#eee}
+ #pad{display:none;font:12px 'Space Mono',ui-monospace,monospace;max-width:560px}
+ body.framed #pad{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+ #pad button{font:inherit;padding:7px 10px;border-radius:9px;border:1px solid #b9b3a6;background:#fff;color:#111;cursor:pointer}
+ #pad button.hold{background:#111;color:#fff}
+ #pad .note{flex-basis:100%;text-align:center;color:#6b665c;font-size:11px}
+ body.framed.dark #pad .note{color:#aaa}
+</style></head>
+<body>
+<div id="stage">
+  <div id="eye" aria-live="polite"></div>
+  <canvas id="art"></canvas>
+  <svg id="hud" viewBox="0 0 240 282" preserveAspectRatio="xMidYMid meet"></svg>
+  <svg id="fly" viewBox="0 0 240 282" preserveAspectRatio="xMidYMid meet"></svg>
+  <div id="flash"></div>
+  <div id="wake">press to wake Shadow</div>
+</div>
+<div id="pad">
+  <button data-ev="scrollUp">wheel up</button><button data-ev="scrollDown">wheel down</button>
+  <button data-ev="sideClick">press (Yes!)</button><button data-ev="hold">hold (talk)</button>
+  <button data-ev="tap">tap (photo)</button><button data-ev="dark">light/dark</button><button data-ev="look">next eye</button>
+  <button data-ev="nextday">next day &rarr;</button><button data-ev="sunday">jump to Sunday 7pm</button><button data-ev="reset">reset demo</button>
+  <div class="note">Preview of the R1 screen. Keys: arrows = wheel, Enter = press, Space = hold, P = photo. Demo days are not saved to your R1.</div>
+</div>
+<script>/* shadow-eye.js — Shadow's expressive eye, code-drawn (Chasing Shadow / Baby Gracie canon).
+ *
+ * R1 FACE, pass 2 (Sid, 13 Dec 2026): a 3D glass version of the favicon eye: a white glass ball with ONE cel glint, a living
+ * plotted iris, hovering over a hatched ground shadow, nothing else on screen in normal states. This departs from the book
+ * canon below ON PURPOSE and for the R1 face only; the books keep the flat eye.
+ * Book canon (Shadow lock sheet 2026-11-30, CHARACTER-LOCK-CHECK): a flat white round orb, a flat black pupil
+ * about half the eye, a thin black rim and the lock's grey lower crescent, NO iris, NO shine, NO eyelid.
+ * Feelings are pupil shapes only. The R1 face has NO halo and NO wings (Sid, 13 Dec 2026: "i don't want any wings i don't want the halo");
+ * the book canon keeps its halo, so svg(..., { halo: true }) still draws one for book use. While he speaks the eye gives way to
+ * a lace voice ring (Sid, 13 Dec); option voice:'bars' keeps the white eye and puts black voice bars in it instead.
+ *
+ * One file, no dependencies. Works in a browser (window.ShadowEye) and in Node (module.exports).
+ *   const eye = ShadowEye.mount(document.getElementById('eye'), { bg: 'night' });
+ *   eye.set('listening');          // any of ShadowEye.names
+ *   eye.set('speaking').talk(0.6); // the eye gives way to the voice ring; feed a 0..1 voice level each frame (smoothed here)
+ *   eye.cam(true); eye.mic(true);  // the camera ring and mic rings follow the hardware, in every state
+ *   eye.wave(float32Samples);      // live mic samples: Sid's voice drawn as a real waveform ring; eye.voiceWave(...) for Shadow's own audio
+ *   eye.hear(0.4); eye.look(gx, gy); // mic level while listening; where the camera saw movement (-1..1)
+ *   eye.caption('Hello, Gracie!'); // optional words in the caption band
+ * Pure drawing for tools:  ShadowEye.svg(ShadowEye.pose('happy', 400), { bg: 'paper' })
+ */
+(function (root) {
+  'use strict';
+  const W = 240, H = 282;                 // Rabbit R1 screen, portrait
+  const CX = 120, CY = 128;               // ball centre: the glass eye hovers above its shadow
+  const RO = 96;                          // outer edge of the black rim: bigger now the halo is gone (Sid: "get the eye to take up more space")
+  const HY = 37;                          // halo centre (books only, opts.halo)
+  const RIM = 3;                          // rim width (lock: 3.2 % of the radius)
+  const RW = RO - RIM;                    // white radius = 1 unit for every pupil shape
+  const SHADE = '#bac0c9';                // lock's grey lower crescent
+  const N = 96;                           // points per pupil outline (all shapes share it so they morph)
+  const PUPIL = 0.52;                     // pupil radius in eye radii ("about half the eye")
+
+  // ---------- pupil shapes (units: eye white radius = 1, y down) ----------
+  function circle(r, rx) { const p = []; for (let i = 0; i < 400; i++) { const a = Math.PI + i / 400 * 2 * Math.PI; p.push([(rx || r) * Math.cos(a), r * Math.sin(a)]); } return p; }
+  function band(pts, th) {               // thick rounded stroke along a centre line -> closed outline
+    const L = [], R = [], n = pts.length;
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+      let dx = b[0] - a[0], dy = b[1] - a[1]; const m = Math.hypot(dx, dy) || 1; dx /= m; dy /= m;
+      L.push([pts[i][0] + dy * th, pts[i][1] - dx * th]); R.push([pts[i][0] - dy * th, pts[i][1] + dx * th]);
+    }
+    const cap = (c, from, to) => { const o = []; for (let k = 1; k < 24; k++) { const a = from + (to - from) * k / 24; o.push([c[0] + th * Math.cos(a), c[1] + th * Math.sin(a)]); } return o; };
+    const e = pts[n - 1], s = pts[0];
+    const ae = Math.atan2(L[n - 1][1] - e[1], L[n - 1][0] - e[0]);
+    const as = Math.atan2(R[0][1] - s[1], R[0][0] - s[0]);
+    return L.concat(cap(e, ae, ae + Math.PI), R.reverse(), cap(s, as, as + Math.PI));
+  }
+  function curve(w, k, y0) { const p = []; for (let i = 0; i <= 200; i++) { const x = -w + 2 * w * i / 200; p.push([x, y0 + k * (1 - (x / w) * (x / w))]); } return p; }
+  function arcLine(cy, r, a0, a1) { const p = []; for (let i = 0; i <= 200; i++) { const a = a0 + (a1 - a0) * i / 200; p.push([r * Math.cos(a), cy + r * Math.sin(a)]); } return p; }
+  function cut(r, h, slope) {            // circle with its top cut by the line y = h + slope*x (keeps below)
+    const c = circle(r), out = [];
+    for (let i = 0; i < c.length; i++) {
+      const p = c[i], q = c[(i + 1) % c.length];
+      const fp = p[1] - (h + slope * p[0]), fq = q[1] - (h + slope * q[0]);
+      if (fp >= 0) out.push(p);
+      if ((fp >= 0) !== (fq >= 0)) { const t = fp / (fp - fq); out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
+    }
+    return out;
+  }
+  function soften(p, k) {               // round off sharp corners (Chaikin), for cut shapes
+    for (let n = 0; n < (k || 3); n++) { const o = []; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; o.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]); } p = o; }
+    return p;
+  }
+  function heart(r) {                   // classic heart curve, centred and scaled so its widest half-width is r
+    const p = []; for (let i = 0; i < 400; i++) { const t = i / 400 * 2 * Math.PI; p.push([16 * Math.pow(Math.sin(t), 3), -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))]); }
+    const ys = p.map(q => q[1]), my = (Math.min(...ys) + Math.max(...ys)) / 2; return p.map(([x, y]) => [x / 16 * r, (y - my) / 16 * r]);
+  }
+  function starPoly(ro, ri) { const p = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? ri : ro; p.push([r * Math.cos(a), r * Math.sin(a)]); } return p; }
+  function area(p) { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; }
+  function resample(p) {                 // N points, even spacing, clockwise on screen, starting at the leftmost point
+    if (area(p) < 0) p = p.slice().reverse();
+    let s = 0; p.forEach((q, i) => { if (q[0] < p[s][0] - 1e-9 || (Math.abs(q[0] - p[s][0]) < 1e-9 && q[1] < p[s][1])) s = i; });
+    p = p.slice(s).concat(p.slice(0, s)); p.push(p[0]);
+    const d = [0]; for (let i = 1; i < p.length; i++) d.push(d[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
+    const L = d[d.length - 1], out = []; let j = 0;
+    for (let i = 0; i < N; i++) { const t = L * i / N; while (d[j + 1] < t) j++; const u = (t - d[j]) / ((d[j + 1] - d[j]) || 1); out.push([p[j][0] + (p[j + 1][0] - p[j][0]) * u, p[j][1] + (p[j + 1][1] - p[j][1]) * u]); }
+    return out;
+  }
+  const SHAPES = {
+    round:  resample(circle(PUPIL)),                                   // calm, the lock's pupil
+    listen: resample(circle(0.56)),                                    // a touch bigger: all ears
+    think:  resample(circle(0.46)),                                    // a touch smaller: busy inside
+    wide:   resample(circle(0.60)),                                    // curious: wide open
+    small:  resample(circle(0.40)),                                    // just waking
+    happy:  resample(soften(cut(0.50, 0.02, 0).map(([x, y]) => [x, -y + 0.04]).filter((q, i) => i % 3 === 0), 4)),  // a filled half-moon, round top and flat bottom: a smiling eye (reads as an eye, not a mouth)
+    low:    resample(circle(0.36)),                                    // sad: a small plain pupil that sinks low and looks down
+    sleep:  resample(band(curve(0.46, 0.035, 0.04), 0.05)),            // a long, nearly flat line: fast asleep (flat enough not to read as a smile)
+    blink:  resample(band(curve(0.40, 0.0, 0.0), 0.055)),              // a flat line: the pupil-only blink
+    pin:    resample(circle(0.15)),                                    // surprised, the instant before: pulled to a pin
+    big:    resample(circle(0.68)),                                    // surprised: blown wide
+    heart:  resample(heart(0.60)),                                     // love: the pupil becomes a heart
+    star:   resample(soften(starPoly(0.62, 0.33), 3)),                 // excited: a soft five-point star
+    brave:  resample(soften(cut(0.52, -0.26, 0.16), 3)),               // brave: the top cut flat and slanted, a determined look
+    worry:  resample(circle(0.40, 0.44)),                              // worried: small and a little wide
+  };
+
+  // ---------- states: keyframes {t ms, s shape, x, y pupil offset (eye radii), dy orb px, tilt deg} ----------
+  const BL = (t, shape) => [{ t, s: shape }, { t: t + 70, s: 'blink' }, { t: t + 120, s: 'blink' }, { t: t + 210, s: shape }];  // pupil-only blink, 210 ms
+  const STATES = {
+    idle:     { dur: 7000, loop: true, breathe: 0.015, float: 1.5, gaze: 0.6,
+                k: [{ t: 0, s: 'round', x: 0, y: 0 }, { t: 1200, x: 0, y: 0 }, { t: 1550, x: -0.22, y: 0.03, e: 'back' }, { t: 2500, x: -0.22, y: 0.03 },
+                    ...BL(2600, 'round'), { t: 3150, x: 0.2, y: -0.06, e: 'back' }, { t: 3700, x: 0.2, y: -0.06 }, { t: 3800, x: 0.12, y: -0.1 }, { t: 4600, x: 0.12, y: -0.1 }, { t: 5200, x: 0, y: 0 }, ...BL(6200, 'round'), { t: 7000, s: 'round', x: 0, y: 0 }] },
+    listening:{ dur: 2400, loop: true, spinK: 1.6, pulse: 0.07, ripples: true, gaze: 0.5,      // the mic is open: its rings show (they show whenever the mic is live)
+                k: [{ t: 0, s: 'listen', x: 0, y: 0.05 }, { t: 2400, s: 'listen', x: 0, y: 0.05 }] },
+    seeing:   { dur: 6000, loop: true, lens: true, gaze: 1,                       // looking through the camera: the pupil follows what moves (the gold ring follows the camera itself)
+                k: [{ t: 0, s: 'small', x: 0, y: 0 }, ...BL(5000, 'small'), { t: 6000, s: 'small', x: 0, y: 0 }] },
+    snap:     { dur: 1300, loop: false, then: 'seeing', lens: true, flash: true,  // a photo: the iris closes like a camera aperture, snaps open, a flash ring leaves the eye, a happy hop
+                k: [{ t: 0, s: 'small', dy: 0, shut: 0, x: 0, y: 0 }, { t: 160, shut: 1, dy: 2, e: 'in' }, { t: 260, shut: 1 }, { t: 420, shut: 0, dy: -7, e: 'back' }, { t: 600, s: 'round', dy: 0, e: 'in' }, { t: 1300, s: 'small', dy: 0, shut: 0 }] },
+    speaking: { dur: 1000, loop: true, wave: true, spinK: 1.6,                                // the eye gives way to the lace voice ring while Shadow talks (voice:'bars' keeps the eye)
+                k: [{ t: 0, s: 'blink', x: 0, y: 0 }, { t: 1000, s: 'blink', x: 0, y: 0 }] },
+    thinking: { dur: 3200, loop: true, spinK: 4, patK: 3, orbit: [0.14, -0.22, 0.09],
+                k: [{ t: 0, s: 'think', dy: -1 }, ...BL(2900, 'think').map(f => Object.assign(f, { dy: -1 })), { t: 3200, s: 'think', dy: -1 }] },
+    drawing:  { dur: 2800, loop: true, patK: 2, trace: [0.18, 0.07, 0.16],
+                k: [{ t: 0, s: 'think' }, { t: 2800, s: 'think' }] },
+    happy:    { dur: 1800, loop: true,                                             // two hops; the pupil squashes as it lands and stretches as it jumps
+                k: [{ t: 0, s: 'happy', x: 0, y: -0.02, dy: 0, sx: 1, sy: 1 }, { t: 90, dy: 1, sx: 1.12, sy: 0.86, e: 'out' }, { t: 260, dy: -10, sx: 0.92, sy: 1.1, e: 'out' }, { t: 470, dy: 0, sx: 1, sy: 1, e: 'in' },
+                    { t: 540, dy: 1, sx: 1.1, sy: 0.88 }, { t: 680, dy: -4, sx: 1, sy: 1, e: 'out' }, { t: 820, dy: 0, e: 'in' }, { t: 1800, s: 'happy', x: 0, y: -0.02, dy: 0, sx: 1, sy: 1 }] },
+    sad:      { dur: 5000, loop: true,                                             // a small low pupil drifts down, the eye sinks, one slow blink
+                k: [{ t: 0, s: 'low', x: 0.02, y: 0.24, dy: 7 }, { t: 2400, x: -0.02, y: 0.32, dy: 9 }, { t: 3200, s: 'low' }, { t: 3400, s: 'blink' }, { t: 3650, s: 'blink' }, { t: 3950, s: 'low' },
+                    { t: 5000, s: 'low', x: 0.02, y: 0.24, dy: 7 }] },
+    curious:  { dur: 3800, loop: true,                                             // head tilts one way, then snaps to the other with a little overshoot
+                k: [{ t: 0, s: 'wide', x: 0.18, y: -0.08, tilt: -13 }, { t: 1400, x: 0.18, y: -0.08, tilt: -13 }, { t: 1800, x: -0.16, y: -0.1, tilt: 9, e: 'back' }, { t: 3200, x: -0.16, y: -0.1, tilt: 9 },
+                    { t: 3800, s: 'wide', x: 0.18, y: -0.08, tilt: -13, e: 'back' }] },
+    sleeping: { dur: 4800, loop: true, stipple: true, spinK: 0.35, pat: 0,
+                k: [{ t: 0, s: 'sleep', x: 0, y: 0.08, dy: 2, sc: 1 }, { t: 2400, dy: 9, sc: 1.08 }, { t: 4800, s: 'sleep', x: 0, y: 0.08, dy: 2, sc: 1 }] },   // breathing you can see
+    waking:   { dur: 2600, loop: false, then: 'idle',
+                k: [{ t: 0, s: 'sleep', x: 0, y: 0.08, dy: 4 }, { t: 450, s: 'sleep' }, { t: 750, s: 'blink', y: 0.04 }, { t: 1050, s: 'small', x: 0, y: 0, dy: 1 },
+                    { t: 1150, s: 'small' }, { t: 1220, s: 'blink' }, { t: 1290, s: 'blink' }, { t: 1450, s: 'round', dy: 0 },
+                    { t: 1650, x: 0 }, { t: 1850, x: -0.15 }, { t: 2050, x: -0.15 }, { t: 2250, x: 0.15 }, { t: 2400, x: 0.15 }, { t: 2600, s: 'round', x: 0, y: 0, dy: 0 }] },
+    awaken:   { dur: 6400, loop: false, then: 'idle', special: true,                // eye opens, first blink, then its first look round the world
+                k: [{ t: 0, s: 'round', x: 0, y: 0 }, { t: 4900, s: 'round', x: 0 }, { t: 4970, s: 'blink' }, { t: 5020, s: 'blink' }, { t: 5120, s: 'round' },
+                    { t: 5450, x: -0.2, e: 'back' }, { t: 5750, x: -0.2 }, { t: 6000, x: 0.2, e: 'back' }, { t: 6200, x: 0.2 }, { t: 6400, s: 'round', x: 0 }] },
+    // ---- pass 2 (13 Dec): more feelings, still pupil shapes and motion only; each pupil is one closed outline (one hatch fill on the plotter)
+    surprised:{ dur: 2600, loop: true,                                             // pulls to a pin, then pops wide with a jump
+                k: [{ t: 0, s: 'round', dy: 0 }, { t: 160, s: 'pin', dy: 2, e: 'in' }, { t: 330, s: 'big', dy: -9, e: 'back' }, { t: 560, dy: 0, e: 'in' }, { t: 1700, s: 'big' }, ...BL(1800, 'big'), { t: 2350, s: 'big' }, { t: 2600, s: 'round', dy: 0 }] },
+    love:     { dur: 1900, loop: true, float: 2,                                   // a heart that beats twice, the eye floats
+                k: [{ t: 0, s: 'heart', sc: 1, tilt: -4 }, { t: 120, sc: 1.16, e: 'out' }, { t: 260, sc: 1 }, { t: 380, sc: 1.1, e: 'out' }, { t: 540, sc: 1 }, { t: 950, tilt: 4 }, { t: 1900, s: 'heart', sc: 1, tilt: -4 }] },
+    excited:  { dur: 1500, loop: true, spinK: 3,                                   // a star pupil that turns, quick little bounces
+                k: [{ t: 0, s: 'star', rot: 0, dy: 0 }, { t: 180, dy: -7, e: 'out' }, { t: 360, dy: 0, e: 'in' }, { t: 540, dy: -7, e: 'out' }, { t: 720, dy: 0, e: 'in' }, { t: 1500, s: 'star', rot: 72, dy: 0 }] },
+    giggle:   { dur: 1400, loop: true,                                             // the happy eye shakes with little hops
+                k: [{ t: 0, s: 'happy', dy: 0, tilt: 0, x: 0 }, { t: 110, dy: -4, tilt: -5, x: -0.03 }, { t: 220, dy: 0, tilt: 0 }, { t: 330, dy: -4, tilt: 5, x: 0.03 }, { t: 440, dy: 0, tilt: 0 },
+                    { t: 550, dy: -3, tilt: -4, x: -0.02 }, { t: 660, dy: 0, tilt: 0, x: 0 }, { t: 1400, s: 'happy', dy: 0, tilt: 0, x: 0 }] },
+    worried:  { dur: 3000, loop: true, shiver: 0.035, patK: 2.5,                              // small, low, glancing side to side, a tiny shiver
+                k: [{ t: 0, s: 'worry', x: -0.2, y: 0.14, dy: 5, sy: 1.12, sx: 0.9 }, { t: 450, x: -0.2 }, { t: 600, x: 0.2, e: 'back' }, { t: 1050, x: 0.2 }, { t: 1200, x: -0.2, e: 'back' }, { t: 1650, x: -0.2 }, { t: 1800, x: 0.2, e: 'back' }, ...BL(2400, 'worry'), { t: 3000, s: 'worry', x: -0.2, y: 0.14, dy: 5, sy: 1.12, sx: 0.9 }] },
+    brave:    { dur: 3200, loop: true, patK: 0.3,                                  // rises tall, a firm nod, a steady wide look ahead (iris goes calm)
+                k: [{ t: 0, s: 'round', x: 0, y: 0, dy: 0, sc: 1 }, { t: 300, s: 'wide', y: -0.08, dy: -9, sc: 1.08, e: 'back' }, { t: 700, dy: -7 }, { t: 900, y: 0.02, dy: -3 }, { t: 1100, y: -0.08, dy: -7, e: 'back' }, { t: 2600, s: 'wide', y: -0.08, dy: -7, sc: 1.04 }, { t: 3200, s: 'round', y: 0, dy: 0, sc: 1 }] },
+    shy:      { dur: 4200, loop: true,                                             // looks down and away, peeks back, looks away again
+                k: [{ t: 0, s: 'small', x: 0.24, y: 0.22, dy: 5, tilt: 8 }, { t: 1500, x: 0.24, y: 0.22 }, { t: 1900, x: 0, y: 0.02, tilt: 2 }, ...BL(2300, 'small'), { t: 2700, x: 0, y: 0.02 }, { t: 3100, x: 0.24, y: 0.22, tilt: 8 }, { t: 4200, s: 'small', x: 0.24, y: 0.22, dy: 5, tilt: 8 }] },
+    twirl:    { dur: 2600, loop: true, spinK: 5,                                   // the ball spins right round: the pupil rolls off one side, round the back, and back in
+                k: [{ t: 0, s: 'round', yw: 0, dy: 0 }, { t: 250, yw: -14, dy: 1, e: 'out' }, { t: 1250, yw: 360, dy: -8, e: 'io' }, { t: 1500, yw: 360, dy: 0, e: 'in' }, { t: 2600, s: 'round', yw: 360, dy: 0 }] },
+    dizzy:    { dur: 2400, loop: true, spinK: 6, spiral: 0.3, patK: 8,                      // after a spin: the pupil loops round, the eye sways
+                k: [{ t: 0, s: 'round', tilt: -7 }, { t: 1200, tilt: 7 }, { t: 2400, s: 'round', tilt: -7 }] },
+  };
+
+  // ---------- evaluation ----------
+  const ease = { io: t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2, out: t => 1 - Math.pow(1 - t, 3), in: t => t * t * t, back: t => { const c = 1.9; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); } };
+  function track(k, key, t, def) {       // value of one channel at time t (keyframes that omit the key are skipped)
+    let a = null, b = null;
+    for (const f of k) { if (f[key] === undefined) continue; if (f.t <= t) a = f; else { b = f; break; } }
+    if (!a && !b) return def; if (!a) return b[key]; if (!b) return a[key];
+    const u = (b.e ? ease[b.e] : ease.io)((t - a.t) / (b.t - a.t));
+    return key === 's' ? { a: a.s, b: b.s, u } : a[key] + (b[key] - a[key]) * u;
+  }
+  function lerpPts(A, B, u) { return A.map((p, i) => [p[0] + (B[i][0] - p[0]) * u, p[1] + (B[i][1] - p[1]) * u]); }
+  // inputs (all optional): { talk: 0..1 voice level, hear: 0..1 mic level, gx, gy: -1..1 where to look (camera), bands: [0..1] voice bands }
+  function inp(i) { return typeof i === 'number' ? { talk: i } : (i || {}); }
+  function pose(name, t, input) {
+    const I = inp(input);
+    const S = STATES[name] || STATES.idle; const tAbs = t; t = S.loop ? ((t % S.dur) + S.dur) % S.dur : Math.min(t, S.dur);
+    const sh = track(S.k, 's', t, 'round'); const pts = typeof sh === 'string' ? SHAPES[sh] : lerpPts(SHAPES[sh.a], SHAPES[sh.b], sh.u);
+    const P = { state: name, t, abs: tAbs, pts, x: track(S.k, 'x', t, 0), y: track(S.k, 'y', t, 0), dy: track(S.k, 'dy', t, 0), tilt: track(S.k, 'tilt', t, 0), sc: track(S.k, 'sc', t, 1), sx: track(S.k, 'sx', t, 1), sy: track(S.k, 'sy', t, 1), rot: track(S.k, 'rot', t, 0), yw: track(S.k, 'yw', t, 0), shut: track(S.k, 'shut', t, 0), flash: S.flash ? t : -1,
+                halo: 1, pattern: S.pat === undefined ? 1 : S.pat, ptime: tAbs / 1000 * (S.patK || 1), ripple: 0, lens: I.cam !== undefined ? (I.cam ? 1 : 0) : (S.lens ? 1 : 0), grat: S.lens ? 1 : 0, wave: 0, level: 0, bands: null, stipple: !!S.stipple,
+                spin: I.spin !== undefined ? I.spin : tAbs * SPIN * (S.spinK || 1) };
+    const w = 2 * Math.PI * t / S.dur;
+    if (S.breathe) P.sc *= 1 + S.breathe * Math.sin(w * (S.dur / 4000));
+    if (S.float) P.dy += S.float * Math.sin(w * (S.dur / 3500));
+    if (!S.special) P.dy += 2.5 * Math.sin(tAbs / 1000 * 1.7);           // the glass eye always hovers a little: it is alive
+    if (S.pulse) P.sc *= 1 + S.pulse * (0.5 - 0.5 * Math.cos(w));
+    if (S.orbit) { P.x += S.orbit[0] + S.orbit[2] * Math.cos(w); P.y += S.orbit[1] + S.orbit[2] * 0.7 * Math.sin(w); }
+    if (S.shiver) P.x += S.shiver * Math.sin(tAbs / 37) * Math.sin(tAbs / 91);
+    if (S.spiral) { const sp = S.spiral * (0.55 + 0.45 * Math.sin(w)); P.x += sp * Math.cos(w * 3); P.y += sp * 0.8 * Math.sin(w * 3); P.rot = (P.rot || 0) + tAbs * 0.4; }
+    if (S.trace) { P.x += S.trace[0] * Math.sin(w); P.y += S.trace[2] + S.trace[1] * Math.sin(2 * w); }
+    if (S.gaze && (I.gx || I.gy)) { P.x += S.gaze * 0.24 * clamp(I.gx || 0); P.y += S.gaze * 0.2 * clamp(I.gy || 0); }
+    const micLive = I.mic !== undefined ? !!I.mic : !!S.ripples;     // the rings follow the microphone itself, in every state
+    if (micLive) { P.ripple = 1; P.hearLv = I.hear === undefined ? 0.35 + 0.25 * Math.sin(tAbs / 260) * Math.sin(tAbs / 610) : clamp(I.hear, 0, 1); }
+    if (S.ripples) { P.level = P.hearLv || 0; P.sc *= 1 + 0.06 * P.level; }
+    if (S.wave) { P.wave = 1; P.level = I.talk === undefined ? demoVoice(tAbs) : clamp(I.talk, 0, 1); P.bands = I.bands || null; }
+    P.samples = I.wave || null; P.voice = I.voiceWave || null;   // real waveforms when the page has them: mic (Sid talking) and Shadow's own audio
+    if (S.special) P.awaken = t;
+    return P;
+  }
+  function clamp(v, lo, hi) { lo = lo === undefined ? -1 : lo; hi = hi === undefined ? 1 : hi; return Math.max(lo, Math.min(hi, v)); }
+  function demoVoice(t) {                // a made-up voice for previews: soft swells (under 3 a second) inside phrases, with pauses
+    const ph = (t % 3200) / 3200; if (ph > 0.82) return 0;
+    const syl = Math.pow(Math.max(0, Math.sin(t / 1000 * Math.PI * 2.6)), 1.2);
+    return 0.25 + 0.75 * syl * (0.65 + 0.35 * Math.sin(t / 430));
+  }
+  function blend(A, B, u) {              // morph between two poses (state changes)
+    if (u >= 1) return B; if (u <= 0) return A; const m = (a, b) => a + (b - a) * u;
+    return Object.assign({}, B, { pts: lerpPts(A.pts, B.pts, u), x: m(A.x, B.x), y: m(A.y, B.y), dy: m(A.dy, B.dy), tilt: m(A.tilt, B.tilt), sc: m(A.sc, B.sc), sx: m(A.sx, B.sx), sy: m(A.sy, B.sy), rot: m(A.rot, B.rot), yw: m(A.yw || 0, B.yw || 0),
+      ripple: m(A.ripple, B.ripple), pattern: m(A.pattern === undefined ? 1 : A.pattern, B.pattern === undefined ? 1 : B.pattern), lens: m(A.lens, B.lens), grat: m(A.grat, B.grat), wave: m(A.wave, B.wave), level: m(A.level, B.level) });
+  }
+
+  // ---------- drawing ----------
+  // Palettes from Art Machines' STYLE.md (black paper is the default for the eye). One colour = one pen layer.
+  // Pass 2: more palettes to swap between (Sid 13 Dec). Each is three pens on a paper colour (gold, blue, white = pen 1, 2, 3) plus two
+  // inks for the inner-eye pattern (ink1, ink2, drawn on the white eye). The eye itself stays white and black in every palette.
+  // bg: 'cycle' drifts through the dark palettes, about 34 s each with a 6 s crossfade: Shadow never looks quite the same twice.
+  // v2.1: every palette carries a curated three-ink iris set for the white eye: ink1 outer iris, ink2 inner iris (the
+  // central ring of a real eye), ink3 accent (collarette, crypts, ruff), plus three night pens (gold, blue, pink) for the dark eye.
+  const PAL = { night:  { bg: '#0b0b0d', gold: '#f3c544', blue: '#4fd2ff', white: '#f4f4f4', pink: '#ff5aa8', ink1: '#1673c9', ink2: '#d99a00', ink3: '#0b2f5c' },
+                paper:  { bg: '#ffffff', gold: '#f2c200', blue: '#00a3d9', white: '#111111', pink: '#e2237f', ink1: '#1673c9', ink2: '#d99a00', ink3: '#0b2f5c' },
+                gracie: { bg: '#0b0b0d', gold: '#ff8a1f', blue: '#ffd166', white: '#f4f4f4', pink: '#ff5a3c', ink1: '#e8650a', ink2: '#f5b301', ink3: '#2a1606' },
+                ember:  { bg: '#120806', gold: '#ffb347', blue: '#ff5a3c', white: '#ffe9d6', pink: '#ff7aa2', ink1: '#c2410c', ink2: '#f59e0b', ink3: '#5c1a07' },
+                aurora: { bg: '#05100f', gold: '#9dff8a', blue: '#33e0c8', white: '#e4fff8', pink: '#b58cff', ink1: '#0d9488', ink2: '#65a30d', ink3: '#5b21b6' },
+                zoop:   { bg: '#160a1f', gold: '#ff8fd0', blue: '#5ff2e6', white: '#fff0fb', pink: '#ffd166', ink1: '#db2777', ink2: '#0fb5a5', ink3: '#5b1240' },
+                ocean:  { bg: '#03091a', gold: '#7fc8ff', blue: '#3f6bff', white: '#e6f0ff', pink: '#9ef0ff', ink1: '#1d4ed8', ink2: '#0891b2', ink3: '#0b1f4d' },
+                galaxy: { bg: '#0a0614', gold: '#f0abfc', blue: '#22d3ee', white: '#f5f3ff', pink: '#a78bfa', ink1: '#6d28d9', ink2: '#db2777', ink3: '#1e1b4b' },
+                mono:   { bg: '#000000', gold: '#ffffff', blue: '#9a9a9a', white: '#d0d0d0', pink: '#ffffff', ink1: '#3a3a3a', ink2: '#8a8a8a', ink3: '#000000' } };
+  const CYCLE = ['night', 'galaxy', 'zoop', 'aurora', 'ocean', 'gracie', 'ember'], CYC_HOLD = 34000, CYC_FADE = 6000;
+  function lightOf(p) { return Object.assign({}, p, { bg: '#ffffff', gold: p.ink2, blue: p.ink1, white: '#111111' }); }
+  function palAt(t) { const c = CYC_HOLD + CYC_FADE, i = Math.floor(t / c) % CYCLE.length, u = ease.io(clamp(((t % c) - CYC_HOLD) / CYC_FADE, 0, 1));
+    const A = PAL[CYCLE[i]], B = PAL[CYCLE[(i + 1) % CYCLE.length]], o = {}; for (const k in A) o[k] = mix(A[k], B[k], u); return o; }
+  function mix(c, bg, k) { const h = x => parseInt(x, 16), p = c.slice(1), q = bg.slice(1); const o = [0, 2, 4].map(i => Math.round(h(p.substr(i, 2)) * (1 - k) + h(q.substr(i, 2)) * k)); return '#' + o.map(v => v.toString(16).padStart(2, '0')).join(''); }
+  const f2 = v => (Math.round(v * 100) / 100).toString();
+  const pl = pts => 'M' + pts.map(q => f2(q[0]) + ' ' + f2(q[1])).join('L');
+  function pupilPath(P, cx, cy, R) {
+    // 3D (pass 2): the white is a ball and the pupil is painted on it. Looking = turning the ball, so a pupil that looks to
+    // the side slides over the curve and foreshortens, while the light (and the grey crescent) stays put.
+    const sx = P.sc * (P.sx || 1), sy = P.sc * (P.sy || 1), a = (P.rot || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), pr = ballProj(P, cx, cy, R);
+    return 'M' + P.pts.map(([x, y]) => { let u = x * c - y * s, v = x * s + y * c; return pr(u * sx, v * sy); }).join('L') + 'Z';
+  }
+  function ballProj(P, cx, cy, R) {        // a point (u, v) painted on the front of the ball -> screen, after the ball turns to look
+    const yaw = Math.asin(clamp(P.x / 0.9, -0.97, 0.97)) + (P.yw || 0) * Math.PI / 180, pit = Math.asin(clamp(P.y / 0.9, -0.97, 0.97));
+    const cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit);
+    return (u, v) => {
+      const m = Math.hypot(u, v); if (m > 0.96) { u *= 0.96 / m; v *= 0.96 / m; }
+      const z = Math.sqrt(Math.max(0, 1 - u * u - v * v));
+      const y1 = v * cp + z * sp, z1 = -v * sp + z * cp;          // tilt up/down
+      let x2 = u * cyw + z1 * syw, y2 = y1; const z2 = -u * syw + z1 * cyw;   // turn left/right
+      if (z2 < 0) { const l = Math.hypot(x2, y2) || 1; x2 /= l; y2 /= l; }    // round the back of the ball: it hides at the edge
+      return f2(cx + x2 * R) + ' ' + f2(cy + y2 * R); };
+  }
+
+  function halo(cx, cy, a, pal, drawn) {
+    if (a <= 0) return '';
+    if (drawn !== undefined && drawn < 1) {   // drawn on like a pen stroke
+      const pts = []; for (let i = 0; i <= Math.round(96 * drawn); i++) { const t = -Math.PI / 2 + i / 96 * 2 * Math.PI; pts.push([cx + 44 * Math.cos(t), cy + 10.5 * Math.sin(t)]); }
+      return pts.length > 1 ? `<path d="${pl(pts)}" fill="none" stroke="${pal.gold}" stroke-width="5.5" stroke-linecap="round"/>` : '';
+    }
+    return `<g opacity="${f2(a)}"><ellipse cx="${cx}" cy="${cy}" rx="44" ry="10.5" fill="none" stroke="#000" stroke-width="9"/><ellipse cx="${cx}" cy="${cy}" rx="44" ry="10.5" fill="none" stroke="${pal.gold}" stroke-width="5.5"/></g>`;
+  }
+  function waveform(P, cx, cy, R) {      // option voice:'bars' — mirrored rounded bars inside the white eye; flat black
+    const n = 13, span = 1.36, bw = 0.064, out = [];
+    for (let i = 0; i < n; i++) {
+      const u = (i - (n - 1) / 2) / ((n - 1) / 2), x = u * span / 2;
+      const env = Math.cos(u * Math.PI / 2) * 0.85 + 0.15;
+      const jig = P.bands ? clamp(P.bands[Math.floor((i / n) * P.bands.length)] || 0, 0, 1) : 0.55 + 0.45 * Math.sin(P.abs / 90 + i * 1.7) * Math.sin(P.abs / 170 + i * 0.9);
+      const h = Math.max(bw, (0.06 + 0.62 * P.level * env * (0.45 + 0.55 * jig))) * P.wave;
+      out.push(`<rect x="${f2(cx + (x - bw / 2) * R)}" y="${f2(cy - h * R)}" width="${f2(bw * R)}" height="${f2(2 * h * R)}" rx="${f2(bw * R / 2)}"/>`);
+    }
+    return `<g fill="${P.dark ? '#ffffff' : '#000000'}">${out.join('')}</g>`;
+  }
+  // speaking (default): the eye gives way to a guilloche lace ring — chords zig-zag between an inner ring and an outer ring
+  // that ripples with the voice; three pens (gold, blue, white), each a turn behind the last ("one wave, many turns").
+  const LACE_IN = 36, LACE_OUT = 64, LACE_AMP = 40, SC_OUT = 58, SC_AMP = 18;
+  function scope(P, pal, cx, cy) {        // option voice:'scope': three waveform rings, a gyroscope of voice; real samples when the page has Shadow's audio
+    const k = P.wave; if (k <= 0.01) return '';
+    let s = `<circle cx="${cx}" cy="${cy}" r="${f2(4 * k)}" fill="${pal.gold}"/>`;     // the world model's nucleus, speaking
+    [pal.gold, pal.blue, pal.white].forEach((col, c) => {
+      const ax = c ? (c === 1 ? 1 : -1) * 0.87 : 0, ay = P.abs / 2600 * (c === 2 ? -1 : 1), cax = Math.cos(ax), sax = Math.sin(ax), cay = Math.cos(ay), say = Math.sin(ay);
+      const xf = c ? (X, Y) => { const y1 = Y * cax, z1 = Y * sax; return [X * cay + z1 * say, y1]; } : null;
+      const S = P.voice ? Array.from(P.voice).slice(c * 32).concat(Array.from(P.voice).slice(0, c * 32)) : null;
+      s += `<path d="${waveRingPath(cx, cy, SC_OUT * k - c * 6, SC_AMP * (1 - 0.15 * c) * k, S, P.abs + c * 140, P.level, c * 1.7, xf)}" fill="none" stroke="${col}" stroke-width="${c ? 1 : 1.3}" stroke-linejoin="round"/>`;
+    });
+    return s;
+  }
+  function lace(P, pal, cx, cy) {         // speaking (default, Sid 13 Dec: "i love what it looks like when we speak"): the pass-1 lace ring, unchanged
+    const k = P.wave, out = []; if (k <= 0.01) return '';
+    [pal.gold, pal.blue, pal.white].forEach((col, c) => {
+      const pts = [], N = 56;
+      for (let j = 0; j < N; j++) {
+        const th = j / N * 2 * Math.PI + c * 2 * Math.PI / (3 * N) - Math.PI / 2;
+        const lv = P.level * (1 - 0.18 * c);
+        const ro = LACE_OUT + LACE_AMP * lv * (0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(4 * th + P.abs / 900 - c * 0.6), 1.5)) * (0.7 + 0.3 * Math.sin(3 * th - P.abs / 1300));
+        const r = (j % 2 ? LACE_IN + 3 * lv : ro) * k;
+        // 3D: pen 0 faces you; pens 1 and 2 lie on planes tipped +-50 deg that slowly turn, like a gyroscope of voice
+        let X = r * Math.cos(th), Y = r * Math.sin(th), Z = 0;
+        if (c) { const ax = (c === 1 ? 1 : -1) * 0.87, ay = P.abs / 2600 * (c === 1 ? 1 : -1);
+          const y1 = Y * Math.cos(ax), z1 = Y * Math.sin(ax); Y = y1; Z = z1; const x2 = X * Math.cos(ay) + Z * Math.sin(ay); X = x2; }
+        pts.push([cx + X, cy + Y]);
+      }
+      // rounded petals: a quadratic curve through each point, from midpoint to midpoint (no sharp spikes)
+      const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; let d = 'M' + mid(pts[N - 1], pts[0]).map(f2).join(' ');
+      for (let j = 0; j < N; j++) { const m = mid(pts[j], pts[(j + 1) % N]); d += `Q${f2(pts[j][0])} ${f2(pts[j][1])} ${f2(m[0])} ${f2(m[1])}`; }
+      out.push(`<path d="${d}Z" fill="none" stroke="${col}" stroke-width="1" stroke-linejoin="round"/>`);
+    });
+    return out.join('');
+  }
+  // A true waveform, wrapped round a circle: the samples push the line in and out (an oscilloscope bent into a ring).
+  // samples: the live audio (-1..1). Without them (previews, or speech the page cannot tap) a voice-like wave is made from the level.
+  function sampleAt(S, u) {                // Catmull-Rom through a 5-tap smoothed signal: a crisp, flowing line, never jagged
+    const n = S.length, g = k => { k = Math.max(0, Math.min(n - 1, k)); let a = 0; for (let m = -2; m <= 2; m++) a += (S[Math.max(0, Math.min(n - 1, k + m))] || 0) * [1, 4, 6, 4, 1][m + 2]; return a / 16; };
+    const x = u * (n - 1), i = Math.floor(x), t = x - i, p0 = g(i - 1), p1 = g(i), p2 = g(i + 1), p3 = g(i + 2);
+    return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t); }
+  function synthWave(u, t, lv, seed) { const a = 2 * Math.PI * u;
+    return lv * (0.55 * Math.sin(a * (7 + 2 * Math.sin(t / 700 + seed)) + t / 45) + 0.3 * Math.sin(a * (15 + 3 * Math.sin(t / 530 + seed)) - t / 31) + 0.15 * Math.sin(a * 31 + t / 19 + seed)); }
+  function waveRingPath(cx, cy, r, amp, S, t, lv, seed, xf) {
+    const n = 160; let d = '';
+    for (let j = 0; j <= n; j++) { const u = j / n, th = u * 2 * Math.PI - Math.PI / 2 + t / 6000;
+      const taper = Math.sin(Math.PI * u) ** 0.35, v = (S ? clamp(sampleAt(S, u) * 2.2, -1, 1) : synthWave(u, t, lv, seed)) * taper;   // ends meet at the top
+      let X = (r + amp * v) * Math.cos(th), Y = (r + amp * v) * Math.sin(th); if (xf) [X, Y] = xf(X, Y);
+      d += (j ? 'L' : 'M') + f2(cx + X) + ' ' + f2(cy + Y); }
+    return d;
+  }
+  function ripples(P, cx, cy, ro, pal) { // mic on: Sid's voice as a live waveform ring round the eye (it shows whenever the mic is live)
+    if (P.ripple <= 0.01) return '';
+    const lv = P.hearLv || 0, d = waveRingPath(cx, cy, ro + 9, 7, P.samples, P.abs, 0.25 + 0.75 * lv, 0);
+    return `<path d="${d}" fill="none" stroke="${pal.blue}" stroke-width="1.4" stroke-linejoin="round" opacity="${f2(P.ripple)}"/>`;
+  }
+  function lensRing(P, cx, cy, ro, pal) { // camera on: cut gold dashes turn slowly round the eye, always visible while the camera runs
+    if (P.lens <= 0.01) return ''; let s = ''; const n = 36, r = ro + 8, rot = P.abs / 4000 * 2 * Math.PI;
+    for (let i = 0; i < n; i++) { const a = rot + i / n * 2 * Math.PI, a2 = a + 0.55 * 2 * Math.PI / n;
+      s += `<path d="M${f2(cx + r * Math.cos(a))} ${f2(cy + r * Math.sin(a))}A${r} ${r} 0 0 1 ${f2(cx + r * Math.cos(a2))} ${f2(cy + r * Math.sin(a2))}"/>`; }
+    return `<g fill="none" stroke="${pal.gold}" stroke-width="2.6" stroke-linecap="round" opacity="${f2(P.lens)}">${s}</g>`;
+  }
+  const EYE_LIGHT = { rim: '#000000', white: '#ffffff', shade: SHADE, hatch: '#8d95a1', pupil: '#000000', limbal: '#1a1a1a', glint: '#ffffff' };
+  function inv(c) { return '#' + c.slice(1).match(/../g).map(h => (255 - parseInt(h, 16)).toString(16).padStart(2, '0')).join(''); }
+  const EYE_DARK = Object.assign(Object.fromEntries(Object.entries(EYE_LIGHT).map(([k, v]) => [k, inv(v)])), { glint: '#ffffff' });
+  // the iris (v2.1): parametric and plotted, in seven layers like a real eye, all painted on the ball so it turns with it.
+  //  1 a two-tone wash (inner ring warm, outer cool: the palette's ink2 and ink1); 2 72 radial fibres, long and short in turn,
+  //  each two-coloured (ink2 inside the collarette, ink1 outside); 3 twelve crypts, lens-shaped loops between the fibres;
+  //  4 a scalloped pupillary ruff hugging the pupil; 5 the collarette, a wavy ring whose lobe count drifts; 6 two broken
+  //  contraction furrows near the edge; 7 a double limbal ring. The fibres flow through four exact fields (twist, log spiral,
+  //  guilloche zigzag, crossed moire), 6 s each with a 3 s raised-cosine crossfade; every other number drifts on its own slow
+  //  sine clock, so the iris is never the same twice and never jumps.
+  const IRIS = 0.76, PUPK = 0.7, FIB = 72, COLL = 0.47;
+  function iris(P, cx, cy, R, E, inks, dark) {
+    const op = P.pattern === undefined ? 1 : P.pattern; if (op <= 0.02 || R < 12) return '';
+    const T = P.ptime === undefined ? P.abs / 1000 : P.ptime, pr = ballProj(P, cx, cy, R), g = P.irisGrow === undefined ? 1 : P.irisGrow;
+    const lis = P.state === 'listening' ? (P.hearLv || 0) : 0, pupR = 0.36 * (P.sc || 1);
+    const twist = 0.9 * Math.sin(T * 0.23) + 0.5 * Math.sin(T * 0.071 + 1), wav = 0.022 + 0.018 * Math.sin(T * 0.37) + 0.04 * lis;
+    const kf = 7 + 3 * Math.sin(T * 0.05), k1 = Math.floor(kf), kw = kf - k1, r0 = 0.3, rE = (IRIS - 0.04) * g;
+    const cyc = 9, ph = T / cyc, fa = Math.floor(ph) % 4, fb = (fa + 1) % 4, u = clamp(((ph % 1) * cyc - 6) / 3, 0, 1), wb = 0.5 - 0.5 * Math.cos(Math.PI * u);
+    const FIELD = [
+      (i, r) => twist * (r - r0) + wav * Math.sin(9 * Math.PI * r + T * 1.3 + i * 0.7),
+      (i, r) => (1.6 + 0.4 * Math.sin(T * 0.2)) * Math.log(r / r0) + wav * 0.5 * Math.sin(6 * Math.PI * r - T),
+      (i, r) => 0.1 * Math.sin(12 * Math.PI * (r - r0) + (i % 2) * Math.PI + T * 0.9),
+      (i, r) => (i % 2 ? 1 : -1) * (1.1 + 0.3 * Math.sin(T * 0.3)) * (r - r0),
+    ];
+    const ang = (i, r) => i / FIB * 2 * Math.PI + T * 0.05 + (1 - wb) * FIELD[fa](i, r) + wb * FIELD[fb](i, r);
+    const P2 = (r, a) => pr(r * Math.cos(a), r * Math.sin(a));
+    const circ = (r, f, a0, a1, n) => { a0 = a0 || 0; a1 = a1 === undefined ? 2 * Math.PI : a1; n = n || 96; let d = ''; for (let j = 0; j <= n; j++) { const a = a0 + (a1 - a0) * j / n; d += (j ? 'L' : 'M') + P2(f ? f(a) : r, a); } return d; };
+    const collR = a => (COLL + 0.03 * ((1 - kw) * Math.sin(k1 * a + T * 0.4) + kw * Math.sin((k1 + 1) * a + T * 0.4))) * g;
+    // 2 fibres, split at the collarette into two inks
+    const fin = ['', ''], fout = ['', ''];
+    for (let i = 0; i < FIB; i++) { const long = i % 2 === 0, rEnd = long ? rE : r0 + (rE - r0) * (0.62 + 0.12 * Math.sin(T * 0.3 + i)); let di = '', dO = '';
+      const n = 12; let started = false;
+      for (let j = 0; j <= n; j++) { const r = r0 + (rEnd - r0) * j / n, a = ang(i, r), q = P2(r, a);
+        if (r <= collR(a)) di += (di ? 'L' : 'M') + q; else { if (!started && di) dO += 'M' + q; else dO += (dO ? 'L' : 'M') + q; started = true; } }
+      fin[i % 2] += di; fout[i % 2] += dO; }
+    // 3 crypts: lens loops riding the fibre field just outside the collarette
+    let crypts = ''; const NC = 12;
+    for (let k = 0; k < NC; k++) { const rc = (0.58 + 0.03 * Math.sin(T * 0.21 + k * 1.3)) * g, ac = ang(Math.round(k * FIB / NC), rc) + Math.PI / FIB, len = 0.06 + 0.02 * Math.sin(T * 0.17 + k), wid = 0.045 + 0.015 * Math.sin(T * 0.13 + k * 2.1);
+      let d = ''; for (let j = 0; j <= 24; j++) { const s2 = j / 24 * 2 * Math.PI, r = rc + len * Math.cos(s2), a = ac + wid * Math.sin(s2) * Math.pow(Math.abs(Math.sin(s2)), 0.2) / Math.max(0.3, r); d += (j ? 'L' : 'M') + P2(r, a); }
+      crypts += d + 'Z'; }
+    // 4 pupillary ruff: tight scallops round the pupil
+    const ruff = circ(0, a => pupR + 0.035 + 0.012 * Math.sin(40 * a + T * 1.1), 0, 2 * Math.PI, 160);
+    // 6 contraction furrows: broken rings, slowly turning
+    let furrows = ''; [0.67, 0.71].forEach((rf, m) => { for (let k = 0; k < 5; k++) { const a0 = k / 5 * 2 * Math.PI + T * (m ? -0.04 : 0.03) + m, a1 = a0 + 0.8; furrows += circ(0, a => rf * g + 0.006 * Math.sin(11 * a + T), a0, a1, 24); } });
+    const washO = mix(inks[0], E.white, dark ? 0.6 : 0.68), washI = mix(inks[1], E.white, dark ? 0.5 : 0.55);
+    const cam = P.lens > 0.5;
+    return `<g opacity="${f2(op)}"><path d="${circ(IRIS * g)}Z" fill="${washO}"/><path d="${circ(0, collR)}Z" fill="${washI}"/>` +
+      `<g fill="none" stroke-linecap="round" stroke-linejoin="round">` +
+      `<path d="${fout[0]}" stroke="${inks[0]}" stroke-width="0.85"/><path d="${fout[1]}" stroke="${mix(inks[0], E.white, 0.25)}" stroke-width="0.7"/>` +
+      `<path d="${fin[0]}" stroke="${inks[1]}" stroke-width="0.85"/><path d="${fin[1]}" stroke="${mix(inks[1], E.white, 0.25)}" stroke-width="0.7"/>` +
+      `<path d="${crypts}" stroke="${inks[2]}" stroke-width="0.8" fill="${mix(inks[0], E.white, 0.55)}"/>` +
+      `<path d="${furrows}" stroke="${inks[2]}" stroke-width="0.8" opacity="0.8"/>` +
+      `<path d="${circ(0, collR, 0, 2 * Math.PI, 160)}" stroke="${inks[2]}" stroke-width="1.3"/>` +
+      `<path d="${ruff}" stroke="${inks[2]}" stroke-width="1"/>` +
+      `<path d="${circ(IRIS * g)}" stroke="${cam ? inks[1] : E.limbal}" stroke-width="${cam ? '2.6' : '2.4'}"/><path d="${circ((IRIS - 0.03) * g)}" stroke="${cam ? inks[1] : inks[2]}" stroke-width="0.9"/></g>` +
+      `</g>`;
+  }
+  // the photo moment: a camera aperture closes over the iris (six blades), snaps open, and a flash ring leaves the eye
+  function shutter(P, pr, E, g) {
+    const sh = P.shut || 0; if (sh <= 0.01) return '';
+    const n = 6, rot = sh * 0.9, ra = Math.max(0.001, IRIS * g * (1 - sh)), RR = IRIS * g;
+    let hex = ''; for (let k = 0; k <= n; k++) { const a = rot + k / n * 2 * Math.PI; hex += (k ? 'L' : 'M') + pr(ra * Math.cos(a), ra * Math.sin(a)); }
+    let ring = ''; for (let j = 0; j <= 72; j++) { const a = -j / 72 * 2 * Math.PI; ring += (j ? 'L' : 'M') + pr(RR * Math.cos(a), RR * Math.sin(a)); }
+    let blades = ''; for (let k = 0; k < n; k++) { const a = rot + k / n * 2 * Math.PI, b = a + Math.PI / 2.2;
+      let d = ''; for (let j = 0; j <= 10; j++) { const t = j / 10, r = ra + (RR - ra) * t, aa = a + (b - a) * t * t * (RR > ra ? 1 : 0); d += (j ? 'L' : 'M') + pr(r * Math.cos(aa), r * Math.sin(aa)); } blades += d; }
+    return `<path d="${ring}Z${hex}Z" fill="#141414" fill-rule="evenodd"/><path d="${blades}" stroke="#5a5a5a" stroke-width="1" fill="none"/>`;
+  }
+  function orb(cx, cy, ro, P, id, voice) {
+    const rw = ro - RIM * ro / RO, o = rw * 0.19, dark = !!(P && P.dark), E = dark ? EYE_DARK : EYE_LIGHT;
+    const inks = P && P.pal ? (dark ? [P.pal.blue, P.pal.gold, P.pal.pink] : [P.pal.ink1, P.pal.ink2, P.pal.ink3]) : ['#1673c9', '#d99a00', '#0b2f5c'];
+    let inner = '';
+    if (P) { const bars = voice === 'bars' && P.wave > 0, fade = bars ? 1 - P.wave : 1;
+             const Q = Object.assign({}, P, { sx: (P.sx || 1) * PUPK, sy: (P.sy || 1) * PUPK, pattern: (P.pattern === undefined ? 1 : P.pattern) * fade });
+             inner = iris(Q, cx, cy, rw, E, inks, dark) +
+               (!bars || P.wave < 1 ? `<g opacity="${f2(fade)}"><path d="${pupilPath(Q, cx, cy, rw)}" fill="${E.pupil}"/>` + shutter(Q, ballProj(Q, cx, cy, rw), E, 1) +
+                 `<ellipse cx="${f2(cx - rw * 0.3)}" cy="${f2(cy - rw * 0.34)}" rx="${f2(rw * 0.11)}" ry="${f2(rw * 0.065)}" transform="rotate(-32 ${f2(cx - rw * 0.3)} ${f2(cy - rw * 0.34)})" fill="${E.glint}" opacity="${f2(0.95 * Q.pattern)}"/>` +
+                 `<circle cx="${f2(cx - rw * 0.16)}" cy="${f2(cy - rw * 0.24)}" r="${f2(rw * 0.025)}" fill="${E.glint}" opacity="${f2(0.95 * Q.pattern)}"/></g>` : '') + (bars ? waveform(P, cx, cy, rw) : ''); }
+    return `<defs><clipPath id="${id}"><circle cx="${f2(cx)}" cy="${f2(cy)}" r="${f2(rw)}"/></clipPath></defs>` +
+      `<circle cx="${f2(cx)}" cy="${f2(cy)}" r="${f2(ro)}" fill="${E.rim}"/>` + (P && P.pal && !dark && P.pal.bg !== '#ffffff' ? `<circle cx="${f2(cx)}" cy="${f2(cy)}" r="${f2(ro + 0.8)}" fill="none" stroke="${mix(P.pal.white, P.pal.bg, 0.35)}" stroke-width="1.2"/>` : '') +
+      `<g clip-path="url(#${id})"><circle cx="${f2(cx)}" cy="${f2(cy)}" r="${f2(rw)}" fill="${E.shade}"/>${celHatch(cx, cy, rw, E.hatch)}<circle cx="${f2(cx - o * 0.25)}" cy="${f2(cy - o)}" r="${f2(rw)}" fill="${E.white}"/>` + inner + `</g>`;
+  }
+  // cel shading the book way: one flat grey crescent away from the light (upper left), crossed by pen hatching (one pen, plottable)
+  function celHatch(cx, cy, rw, col) {
+    if (rw < 8) return ''; let d = ''; const st = Math.max(3.2, rw * 0.06);
+    for (let k = -rw * 1.5; k < rw * 1.5; k += st) d += `M${f2(cx + k - rw)} ${f2(cy + rw)}L${f2(cx + k + rw)} ${f2(cy - rw)}`;
+    return `<path d="${d}" stroke="${col || '#8d95a1'}" stroke-width="0.9" fill="none"/>`;
+  }
+  function castShadow(P, pal) {          // a hatched shadow on the ground under him: it shrinks and fades as he hops
+    const lift = clamp((-(P.dy || 0) + 3) / 14, 0, 1.4), k = 1.05 - 0.35 * lift, rx = 58 * k, ry = 7 * k, cy = CY + RO + 22, col = mix(pal.white, pal.bg, 0.5 + 0.2 * lift);
+    let d = ''; for (let i = -2; i <= 2; i++) { const yy = cy + i * ry / 2.6, w = rx * 0.8 * Math.sqrt(Math.max(0, 1 - (i / 2.6) ** 2)); d += `M${f2(CX - w)} ${f2(yy)}h${f2(2 * w)}`; }
+    return `<ellipse cx="${CX}" cy="${f2(cy)}" rx="${f2(rx)}" ry="${f2(ry)}" fill="${mix(pal.white, pal.bg, 0.86 + 0.06 * lift)}"/><path d="${d}" stroke="${col}" stroke-width="1" stroke-linecap="round" fill="none"/>`;
+  }
+
+  // ---------- the world model: a sphere of orbits round the eye ----------
+  // Drawn the Art Machines way (plottable-graph + STYLE.md): planes spread by a Fibonacci spiral, one great circle each, nodes on
+  // the orbits, a lattice of crosses on the shell; near strokes solid in full colour, far strokes cut dashes in a dim tint.
+  // It turns once in about 45 s. Every line stops short of the eye (and the halo, when a book draws one: the quiet-zone rule), so the canon eye reads clean.
+  const PLANES = (() => { const n = 7, g = Math.PI * (3 - Math.sqrt(5)), out = []; for (let i = 0; i < n; i++) { const y = (i + 0.5) / n, r = Math.sqrt(1 - y * y); out.push([r * Math.cos(g * i), y, r * Math.sin(g * i)]); } return out; })();
+  function basis(nrm) { const a = Math.abs(nrm[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]; const u = norm(cross(nrm, a)); return [u, cross(nrm, u)]; }
+  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function norm(v) { const m = Math.hypot(v[0], v[1], v[2]); return [v[0] / m, v[1] / m, v[2] / m]; }
+  const ORBITS = PLANES.map((nrm, i) => { const [u, v] = basis(nrm); const k = 4 + (i % 3); const nodes = []; for (let j = 0; j < k; j++) nodes.push((j + 0.37 * i) / k); return { u, v, nodes, pen: ['gold', 'blue', 'white'][i % 3] }; });
+  const PEN_ORDER = ORBITS.map((o, i) => i).sort((a, b) => ['gold', 'blue', 'white'].indexOf(ORBITS[a].pen) - ['gold', 'blue', 'white'].indexOf(ORBITS[b].pen) || a - b);
+  const LATTICE = (() => { const out = []; for (let la = -60; la <= 60; la += 30) for (let lo = 0; lo < 360; lo += 30) { const A = la * Math.PI / 180, B = lo * Math.PI / 180; out.push([Math.cos(A) * Math.cos(B), Math.sin(A), Math.cos(A) * Math.sin(B)]); } return out; })();
+  const SPIN = 2 * Math.PI / 45000;      // radians per ms: one turn in about 45 s
+  const WR = 106;                         // world sphere radius on screen
+  function world(P, pal, o) {
+    o = o || {};
+    const yaw = P.spin + 0.9 * P.x, pitch = 0.42 + 0.7 * P.y, cs = Math.cos(yaw), sn = Math.sin(yaw), ct = Math.cos(pitch), st = Math.sin(pitch);
+    const R = WR * (o.scale === undefined ? 1 : o.scale), cy = CY;
+    const pj = ([x, y, z]) => { const X = x * cs + z * sn, Z = -x * sn + z * cs; const Y = y * ct - Z * st, Z2 = y * st + Z * ct; return [CX + X * R, cy + Y * R, Z2]; };
+    const cutR = o.cutR === undefined ? RO + 7 : o.cutR, ocy = CY + (P.dy || 0), hy = HY + (P.dy || 0), hal = o.halo === true;
+    const cut = q => Math.hypot(q[0] - CX, q[1] - ocy) < cutR || (o.shadowCut !== false && ((q[0] - CX) / 54) ** 2 + ((q[1] - (CY + RO + 22)) / 11) ** 2 < 1) || (hal && ((q[0] - CX) / 56) ** 2 + ((q[1] - hy) / 19) ** 2 < 1);
+    const lat = o.lattice === undefined ? 1 : o.lattice, out = { front: {}, back: {}, nodes: '', lat: '' };
+    const tint = c => mix(c, pal.bg, 0.55);
+    if (lat > 0) LATTICE.forEach((p, i) => { if (o.latN !== undefined && i >= o.latN) return; const q = pj(p); if (cut(q)) return;
+      out.lat += q[2] > 0 ? `<path d="M${f2(q[0] - 1.8)} ${f2(q[1])}h3.6M${f2(q[0])} ${f2(q[1] - 1.8)}v3.6" stroke="${mix(pal.white, pal.bg, 0.6)}"/>` : `<circle cx="${f2(q[0])}" cy="${f2(q[1])}" r="0.7" fill="${mix(pal.white, pal.bg, 0.75)}"/>`; });
+    PEN_ORDER.forEach((i, rank) => {
+      const ob = ORBITS[i], drawn = o.drawn ? o.drawn(rank) : 1; if (drawn <= 0) return;
+      const col = pal[ob.pen], N = 160, lim = Math.round(N * drawn); let run = [], fr = null;
+      const flush = () => { if (run.length > 1) { if (fr) (out.front[ob.pen] = out.front[ob.pen] || []).push(pl(run));
+                                                   else if (!P.stipple) for (let k = 0; k + 1 < run.length; k += 3) (out.back[ob.pen] = out.back[ob.pen] || []).push(pl([run[k], run[k + 1]])); } run = []; };
+      for (let s = 0; s <= lim; s++) { const a = s / N * 2 * Math.PI; const q = pj([ob.u[0] * Math.cos(a) + ob.v[0] * Math.sin(a), ob.u[1] * Math.cos(a) + ob.v[1] * Math.sin(a), ob.u[2] * Math.cos(a) + ob.v[2] * Math.sin(a)]);
+        if (cut(q)) { flush(); fr = null; continue; } const f = q[2] > -0.04;
+        if (P.stipple) { if (s % 3 === 0) out.nodes += `<circle cx="${f2(q[0])}" cy="${f2(q[1])}" r="${f ? 1 : 0.7}" fill="${f ? tint(col) : mix(col, pal.bg, 0.8)}"/>`; continue; }
+        if (fr !== null && f !== fr) { run.push(q); flush(); } fr = f; run.push(q); }
+      flush();
+      if (!P.stipple) ob.nodes.forEach(u => { if (u > drawn) return; const a = u * 2 * Math.PI; const q = pj([ob.u[0] * Math.cos(a) + ob.v[0] * Math.sin(a), ob.u[1] * Math.cos(a) + ob.v[1] * Math.sin(a), ob.u[2] * Math.cos(a) + ob.v[2] * Math.sin(a)]);
+        if (cut(q)) return; out.nodes += q[2] > 0 ? `<circle cx="${f2(q[0])}" cy="${f2(q[1])}" r="2.6" fill="${pal.bg}" stroke="${col}" stroke-width="1.3"/>` : `<circle cx="${f2(q[0])}" cy="${f2(q[1])}" r="1.1" fill="${tint(col)}"/>`; });
+    });
+    let g = '';                            // graticule while the camera looks (meridians + parallels, light blue, dim dashes)
+    if (P.grat > 0.01 && !o.drawn) { const gc = mix(pal.blue, pal.bg, 0.62); const segs = [];
+      const line = f => { let run = []; for (let s = 0; s <= 72; s++) { const q = pj(f(s / 72 * 2 * Math.PI)); if (cut(q) || q[2] < 0) { if (run.length > 1) segs.push(run); run = []; continue; } run.push(q); } if (run.length > 1) segs.push(run); };
+      for (let m = 0; m < 6; m++) { const b = m * Math.PI / 6; line(a => [Math.cos(a) * Math.cos(b), Math.sin(a), Math.cos(a) * Math.sin(b)]); }
+      [-0.5, 0, 0.5].forEach(la => line(a => [Math.cos(la) * Math.cos(a), Math.sin(la), Math.cos(la) * Math.sin(a)]));
+      g = `<g stroke="${gc}" stroke-width="1" fill="none" opacity="${f2(P.grat)}">` + segs.map(r => { let d = ''; for (let k = 0; k + 1 < r.length; k += 2) d += `M${f2(r[k][0])} ${f2(r[k][1])}L${f2(r[k + 1][0])} ${f2(r[k + 1][1])}`; return `<path d="${d}"/>`; }).join('') + `</g>`; }
+    let s = `<g fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke-width="1">${out.lat}</g>${g}`;
+    ['gold', 'blue', 'white'].forEach(p => { if (out.back[p]) s += `<path d="${out.back[p].join('')}" stroke="${tint(pal[p])}" stroke-width="1"/>`; });
+    ['gold', 'blue', 'white'].forEach(p => { if (out.front[p]) s += `<path d="${out.front[p].join('')}" stroke="${pal[p]}" stroke-width="1.3"/>`; });
+    return s + out.nodes + `</g>`;
+  }
+
+  // ---------- the signature moment: the world model wakes, and its eye opens ----------
+  function awakenSVG(P, pal, opts) {
+    // The signature moment, in plotter order: 0.1-0.9 s the lattice; 0.8-3.3 s the orbits draw themselves (gold, then blue, then
+    // white) and their nodes appear; 2.5-3.3 s a nucleus grows at the centre: it is learning. 3.3-4.3 s the sphere draws in on
+    // itself and solidifies: the orbits shrink and fade while the glass ball swells out of the nucleus, and the ground shadow
+    // appears under it as it lifts; 4.2-4.9 s the iris grows out from the centre, 4.4-4.9 s the pupil; 4.95 s first blink;
+    // 5.3-6.4 s its first look round. No halo on the R1 face (books: opts.halo draws one at 4.75-5.2 s).
+    const t = P.t / 1000, c = (a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
+    const Q = Object.assign({}, P, { x: 0, y: 0, dy: 0 }), sq = ease.io(c(3.3, 4.3)), ball = ease.out(c(3.3, 4.2));
+    let s = '';
+    if (sq < 1) s += `<g opacity="${f2(1 - sq)}">` + world(Q, pal, { lattice: 1 - sq, latN: Math.round(LATTICE.length * c(0.1, 0.9)), drawn: r => ease.io(c(0.8 + r * 0.36, 1.3 + r * 0.36)),
+      scale: 1 - (1 - RO / WR) * sq, cutR: RO * ball + 4, shadowCut: false, halo: false }) + `</g>`;
+    const sh = c(3.6, 4.6); if (sh > 0) s += `<g opacity="${f2(sh)}">${castShadow(Object.assign({}, P, { dy: -6 * (1 - sh) }), pal)}</g>`;
+    const nuc = c(2.5, 3.3) * (1 - c(3.6, 3.9));
+    if (ball > 0) { const PP = Object.assign({}, P, { wave: 0, irisGrow: ease.out(c(4.2, 4.9)), pattern: c(4.2, 4.4), sc: P.sc * ease.out(c(4.4, 4.9)) + 1e-3 });
+      s += orb(CX, CY, Math.max(1, RO * ball), PP, 'aw'); }
+    if (nuc > 0) s += `<circle cx="${CX}" cy="${CY}" r="${f2(1.5 + 5 * nuc)}" fill="${pal.gold}"/>`;
+    const hd = opts.halo ? c(4.75, 5.2) : 0; if (hd > 0) s += halo(CX, HY, 1, pal, hd < 1 ? hd : undefined);
+    return s;
+  }
+  function flashRing(P, pal) {             // after the shutter opens: two rings race out from the eye and fade (420-1000 ms)
+    if (!(P.flash >= 400)) return ''; const u = clamp((P.flash - 400) / 600, 0, 1); if (u >= 1) return ''; const e = ease.out(u);
+    return [0, 0.18].map(d => { const v = clamp((e - d) / (1 - d), 0, 1); return v > 0 ? `<circle cx="${CX}" cy="${CY}" r="${f2(RO + 2 + v * 22)}" fill="none" stroke="${pal.gold}" stroke-width="${f2(2.4 * (1 - v) + 0.4)}" opacity="${f2(1 - v)}"/>` : ''; }).join('');
+  }
+  function svg(P, opts) {
+    opts = opts || {};
+    // palette (opts.bg) x mode (opts.mode light|dark). Old names still work: 'night' = classic dark, 'paper' = classic light.
+    const name = opts.bg === 'night' || opts.bg === 'paper' || !opts.bg ? 'night' : opts.bg;
+    // modes: 'night' (default: the white glass eye on a dark screen), 'light' (white paper), 'dark' (everything inverted: a black glass eye, white pupil)
+    const mode = opts.mode || (opts.bg === 'paper' ? 'light' : 'night'), dark = mode === 'dark';
+    let pal = name === 'cycle' ? palAt(P.abs || 0) : PAL[name] || PAL.night; if (mode === 'light') pal = name === 'night' ? PAL.paper : lightOf(pal);
+    P = Object.assign({}, P, { pal, dark });
+    const showWorld = opts.world === true;   // the orbit sphere now belongs to the wake-up only; opts.world = true brings it back round the eye
+    let body;
+    if (opts.cover && P.awaken === undefined) body = opts.shadow === false ? '' : castShadow(P, pal);   // perf: the art canvas hides the eye, only the strip below it shows
+    else if (P.awaken !== undefined) body = awakenSVG(P, pal, opts);
+    else {
+      const bars = opts.voice === 'bars', k = bars ? 0 : P.wave;           // lace replaces the eye as k goes 0 -> 1
+      const ro = RO * (1 - k), cutR = Math.max((opts.voice === 'scope' ? SC_OUT + SC_AMP + 8 : LACE_OUT + LACE_AMP * P.level + 8) * k, ro + 7);
+      const eyeBits = k < 1 ? orb(CX, CY, Math.max(ro, 0.1), P, 'e' + (opts.uid || 0), opts.voice) : '';
+      body = (showWorld ? world(P, pal, { cutR, halo: !!opts.halo }) : '') + (opts.shadow === false ? '' : castShadow(P, pal)) +
+        `<g transform="translate(0 ${f2(P.dy)}) rotate(${f2(P.tilt)} ${CX} ${CY})">${ripples(P, CX, CY, Math.max(ro, (opts.voice === 'scope' ? SC_OUT + SC_AMP : LACE_OUT + LACE_AMP * P.level) * k), pal)}${opts.halo ? halo(CX, HY, P.halo, pal) : ''}` +
+        (k < 1 ? `<g opacity="${f2(1 - k)}">${eyeBits}</g>` : '') + (opts.voice === 'scope' ? scope : lace)(Object.assign({}, P, { wave: k }), pal, CX, CY) + flashRing(P, pal) + `</g>`;
+    }
+    const cap = opts.caption ? `<rect x="10" y="248" width="220" height="26" rx="13" fill="#fff"/><text x="120" y="266" font-family="Space Mono, ui-monospace, monospace" font-size="13" text-anchor="middle" fill="#000">${String(opts.caption).replace(/[<&>]/g, ch => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;' }[ch]))}</text>` : '';
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${opts.width || W}" height="${opts.height || H}"><title>Shadow's eye: ${String(P.state).replace(/[<&>]/g, '')}</title><rect width="${W}" height="${H}" fill="${pal.bg}"/>${body}${cap}</svg>`;
+  }
+
+  // ---------- browser runtime ----------
+  let UID = 0;
+  function mount(el, opts) {
+    opts = Object.assign({ bg: 'night', morph: 260, fps: 30 }, opts || {});
+    let state = opts.state || 'idle', t0 = now(), from = null, mt0 = 0, cap = '', raf = 0, cur = null, last = 0, lastHTML = '';
+    const I = { spin: 0 }, uid = ++UID, raw = {};   // raw.talk is smoothed into I.talk (gentle rise and fall)                 // live inputs: talk, hear, gx, gy, bands; spin is the world sphere's turn, kept smooth across states
+    const reduce = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    function now() { return (root.performance || Date).now(); }
+    function frame() {
+      const T = now(); raf = root.requestAnimationFrame(frame);
+      if (T - last < 1000 / opts.fps - 2) return; const dt = last ? Math.min(100, T - last) : 0; last = T;
+      const S = STATES[state]; if (!reduce) I.spin += dt * SPIN * (S.spinK || 1);
+      if (raw.talk === undefined) I.talk = undefined; else { const cur0 = I.talk || 0, up = raw.talk > cur0; I.talk = cur0 + (raw.talk - cur0) * Math.min(1, dt / (up ? 140 : 260)); }
+      if (!S.loop && T - t0 >= S.dur && S.then) api.set(S.then);
+      let P = pose(state, reduce && STATES[state].loop ? 0 : now() - t0, I);
+      if (from && P.awaken === undefined) P = blend(from, P, ease.io(Math.min(1, (T - mt0) / opts.morph)));
+      cur = P; const html = svg(P, { bg: opts.bg, caption: cap, width: opts.width || '100%', height: opts.height || '100%', uid, world: opts.world, voice: opts.voice, mode: opts.mode, cover: opts.cover });
+      if (html !== lastHTML) { el.innerHTML = html; lastHTML = html; }   // perf: no DOM rebuild when nothing changed
+    }
+    const api = {
+      set(s) { if (!STATES[s] || (s === state && STATES[s].loop)) return api; from = cur && cur.awaken === undefined ? cur : null; mt0 = now(); state = s; t0 = now(); if (opts.onState) opts.onState(s); return api; },
+      talk(v, bands) { raw.talk = v; I.bands = bands; return api; },   // voice level 0..1 while speaking, smoothed here (undefined = demo voice)
+      cam(on) { I.cam = !!on; return api; },                          // the camera is live: the gold ring shows, in every state
+      mic(on) { I.mic = !!on; return api; },                          // the mic is live: the blue rings show, in every state
+      hear(v) { I.hear = v; return api; },
+      wave(samples) { I.wave = samples || undefined; return api; },        // live mic samples (-1..1, any length): Sid's voice drawn as a true waveform
+      voiceWave(samples) { I.voiceWave = samples || undefined; return api; },  // Shadow's own audio samples, when the page can tap them (Web Audio TTS)                         // mic level 0..1 while listening
+      look(gx, gy) { I.gx = gx; I.gy = gy; return api; },          // -1..1 where something moved in the camera
+      caption(s) { cap = s || ''; return api; },
+      bg(b) { opts.bg = b; return api; },
+      mode(m) { opts.mode = m; return api; },                     // 'night' | 'light' | 'dark' (dark = the inverted eye)
+      cover(on) { opts.cover = !!on; return api; },               // perf: something opaque covers the eye (the art canvas): draw only the ground strip
+      voice(v) { opts.voice = v; return api; },
+      get state() { return state; },
+      stop() { root.cancelAnimationFrame(raf); },
+    };
+    raf = root.requestAnimationFrame(frame); return api;
+  }
+
+  const ShadowEye = { W, H, STATES, SHAPES, PAL, palettes: Object.keys(PAL).concat('cycle'), pose, blend, svg, mount, names: Object.keys(STATES) };
+  if (typeof module !== 'undefined' && module.exports) module.exports = ShadowEye; else root.ShadowEye = ShadowEye;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>/* shadow-eye-r1.js — gives Shadow's eye its senses on the Rabbit R1 (or any browser): microphone, camera, voice, buttons.
+ * A REFERENCE for the Claude - Rabbit R1 project, which owns the device app. Needs shadow-eye.js.
+ * Privacy, built in:
+ *  - The mic is live only while the button is held (unless opened with micMode 'always', for Sid's own testing).
+ *    Blue rings show whenever the mic is live, in every state.
+ *  - The gold dashed ring shows whenever the camera is live, in every state. The camera turns itself off after 60 s
+ *    with no photo, on a tap of the screen, and whenever the page is hidden.
+ *  - Camera frames and sound are measured here (a 64x48 frame difference, a loudness level) and never sent anywhere.
+ *  - A photo is taken only on a side click while the camera is live, and goes only to the onPhoto hook. It may show
+ *    people or children: the app must file it as a Rabbits row at Candidate only, never post it.
+ * R1 hardware events use the community creations SDK names (sideClick, longPressStart, longPressEnd, scrollUp,
+ * scrollDown): not tested on Sid's R1 yet. Laptop stand-ins: hold Space = long press, Enter = side click,
+ * arrow keys = scroll, C = camera on/off, M = mic on/off.
+ */
+(function (root) {
+  'use strict';
+  function attach(eye, opts) {
+    opts = Object.assign({ micMode: 'hold', listenThreshold: 0.07, quietMs: 1400, thinkMs: 1600, camIdleMs: 60000 }, opts || {});
+    const st = { audio: null, ctx: null, an: null, src: null, video: null, cam: null, prev: null, raf: 0, lastLoud: 0, held: false,
+                 speaking: false, level: 0, pMic: null, pCam: null, camT: 0, spk: 0, timers: [] };
+    const emotes = ['idle', 'happy', 'giggle', 'love', 'excited', 'surprised', 'curious', 'brave', 'shy', 'worried', 'sad', 'twirl', 'dizzy', 'sleeping', 'thinking', 'drawing'];
+    let ei = 0, ready = opts.ready !== false;
+    eye.cam(false); eye.mic(false);                      // the rings follow the hardware from the start: nothing live yet
+    const canvas = document.createElement('canvas'); canvas.width = 64; canvas.height = 48;
+    const g = canvas.getContext('2d', { willReadFrequently: true });
+
+    function mic(on) {
+      if (!on) {
+        st.pMic = null;
+        if (st.audio) st.audio.getTracks().forEach(t => t.stop()); st.audio = null;
+        if (st.src) { try { st.src.disconnect(); } catch (e) {} } st.src = null; st.an = null; st.level = 0;
+        eye.mic(false); eye.hear(undefined); eye.wave(null); if (eye.state === 'listening') eye.set('idle'); idleLoop(); return Promise.resolve(false);
+      }
+      if (st.audio) return Promise.resolve(true);
+      if (st.pMic) return st.pMic;                                   // a request is already in flight: share it, never open twice
+      const p = st.pMic = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(stream => {
+        if (st.pMic !== p) { stream.getTracks().forEach(t => t.stop()); return false; }   // turned off while asking
+        st.pMic = null; st.audio = stream;
+        st.ctx = st.ctx || new (root.AudioContext || root.webkitAudioContext)(); if (st.ctx.resume) st.ctx.resume();
+        st.src = st.ctx.createMediaStreamSource(stream); st.an = st.ctx.createAnalyser(); st.an.fftSize = 512; st.src.connect(st.an);
+        eye.mic(true); loop(); return true;
+      }).catch(e => { st.pMic = null; report('mic', e); return false; });
+      return p;
+    }
+    function camera(on) {
+      if (!on) {
+        st.pCam = null; clearTimeout(st.camT);
+        if (st.cam) st.cam.getTracks().forEach(t => t.stop()); st.cam = null; st.prev = null;
+        eye.cam(false); eye.look(0, 0); if (eye.state === 'seeing') eye.set('idle'); idleLoop(); return Promise.resolve(false);   // v4.3: a running 'snap' is left to finish
+      }
+      if (st.cam) return Promise.resolve(true);
+      if (st.pCam) return st.pCam;
+      const p = st.pCam = navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: opts.facing || 'environment' } }).then(async stream => {
+        if (st.pCam !== p) { stream.getTracks().forEach(t => t.stop()); return false; }
+        st.pCam = null; st.cam = stream;
+        st.video = st.video || Object.assign(document.createElement('video'), { muted: true, playsInline: true });
+        st.video.srcObject = stream; try { await st.video.play(); } catch (e) {}
+        if (st.cam !== stream) return false;                       // turned off while starting: never put the ring back
+        eye.cam(true); eye.set('seeing'); armCamIdle(); loop(); return true;
+      }).catch(e => { st.pCam = null; report('camera', e); return false; });
+      return p;
+    }
+    function armCamIdle() { clearTimeout(st.camT); st.camT = setTimeout(() => camera(false), opts.camIdleMs); }
+    function report(what, e) { eye.caption(what === 'mic' ? 'mic is off' : 'camera is off'); setTimeout(() => eye.caption(''), 2500); if (opts.onError) opts.onError(what, e); }
+
+    function idleLoop() { if (!st.audio && !st.cam && st.raf) { cancelAnimationFrame(st.raf); st.raf = 0; } }
+    function loop() {
+      if (st.raf) return;
+      const tick = () => {
+        st.raf = requestAnimationFrame(tick); const now = performance.now();
+        if (st.an) {                                   // mic level -> the rings and the listening pupil
+          const d = new Uint8Array(st.an.fftSize); st.an.getByteTimeDomainData(d);
+          let s = 0; for (let i = 0; i < d.length; i++) { const v = (d[i] - 128) / 128; s += v * v; }
+          const rms = Math.sqrt(s / d.length); st.level = st.level * 0.7 + Math.min(1, rms * 6) * 0.3; eye.hear(st.level);
+          const w = st.wbuf || (st.wbuf = new Float32Array(256)); for (let i = 0; i < 256; i++) w[i] = (d[i * 2] - 128) / 128; eye.wave(w);   // a true waveform of the voice
+          if (opts.micMode === 'always' && !st.speaking && ready) {      // hands-free only in 'always' mode
+            if (st.level > opts.listenThreshold) { st.lastLoud = now; if (eye.state === 'idle' || eye.state === 'sleeping') eye.set(eye.state === 'sleeping' ? 'waking' : 'listening'); }
+            else if (eye.state === 'listening' && !st.held && now - st.lastLoud > opts.quietMs) { eye.set('idle'); if (opts.onHeard) opts.onHeard(); }
+          }
+        }
+        if (st.cam && st.video && st.video.readyState >= 2) {    // camera -> where things move (tiny frame difference, on device)
+          g.drawImage(st.video, 0, 0, 64, 48); const f = g.getImageData(0, 0, 64, 48).data;
+          if (st.prev) { let sx = 0, sy = 0, n = 0;
+            for (let y = 0; y < 48; y += 2) for (let x = 0; x < 64; x += 2) { const i = (y * 64 + x) * 4; const dl = Math.abs(f[i] - st.prev[i]) + Math.abs(f[i + 1] - st.prev[i + 1]) + Math.abs(f[i + 2] - st.prev[i + 2]); if (dl > 60) { sx += x; sy += y; n++; } }
+            if (n > 6) { const gx = (sx / n / 32 - 1), gy = (sy / n / 24 - 1); eye.look(opts.mirror ? -gx : gx, gy); }
+          }
+          st.prev = f;
+        }
+      };
+      tick();
+    }
+
+    // speaking: the eye gives way to the voice ring. Uses the browser's voice when there is one; words drive the ring, gently.
+    function chunk(text) {                             // caption lines of at most 24 characters; long words are broken
+      const out = []; text.split(/\s+/).filter(Boolean).forEach(w => { while (w.length > 24) { out.push(w.slice(0, 23) + '-'); w = w.slice(23); }
+        const l = out[out.length - 1]; if (l !== undefined && !l.endsWith('-') && (l + ' ' + w).length <= 24) out[out.length - 1] = l + ' ' + w; else out.push(w); });
+      return out.length ? out : [''];
+    }
+    function stopSpeaking() { st.timers.forEach(t => clearInterval(t)); st.timers = []; st.speaking = false; eye.talk(0); }   // eases down to silence, no jump
+    function say(text, o) {
+      o = o || {}; text = String(text || '').slice(0, 240); stopSpeaking(); const my = ++st.spk; st.speaking = true; eye.set('speaking'); eye.talk(0.15);
+      const chunks = chunk(text), starts = []; let acc = 0; chunks.forEach(c => { starts.push(acc); acc += c.length + 1; });
+      const showAt = ci => { if (o.caption === false || my !== st.spk) return; let k = 0; while (k + 1 < starts.length && starts[k + 1] <= ci) k++; eye.caption(chunks[k]); };
+      showAt(0);
+      let pulse = 0, lastKick = 0; const kickNow = v => { const t = performance.now(); if (t - lastKick < 350) return; lastKick = t; pulse = Math.max(pulse, v); };  // swells at most ~3 a second
+      const every = (f, ms) => { const id = setInterval(f, ms); st.timers.push(id); return id; };
+      every(() => { if (my !== st.spk) return; pulse *= 0.9; eye.talk(Math.min(1, 0.2 + pulse)); }, 40);
+      const done = () => { if (my !== st.spk) return; stopSpeaking(); setTimeout(() => { if (my !== st.spk) return; eye.caption(''); eye.set(o.after || 'idle'); }, 250); if (o.onDone) o.onDone(); };
+      const synth = root.speechSynthesis;
+      if (synth && !o.silent) {
+        const u = new SpeechSynthesisUtterance(text); u.rate = o.rate || 1.0; u.pitch = o.pitch || 1.25;
+        u.onboundary = e => { kickNow(0.7); if (e.charIndex !== undefined) showAt(e.charIndex); };
+        every(() => { if (synth.speaking) kickNow(0.5 + 0.25 * Math.random()); }, 360);   // some voices send no word timing
+        u.onend = done; u.onerror = done; synth.cancel(); synth.speak(u);
+      } else {                                         // no voice: animate a believable length (about 5 syllables a second)
+        const syl = Math.max(3, text.split(/[aeiouy]+/i).length), ms = syl * 190 + 300; let ck = 0;
+        every(() => kickNow(0.5 + 0.3 * Math.random()), 360);
+        every(() => { ck = Math.min(chunks.length - 1, ck + 1); showAt(starts[ck]); }, Math.max(400, ms / chunks.length));
+        st.timers.push(setTimeout(done, ms));
+      }
+    }
+    function snap() {
+      if (!st.cam || !st.video || !st.video.videoWidth) { if (opts.onPhoto) opts.onPhoto(null); return; }   // v4.6: say so, never leave the app waiting
+      const c = document.createElement('canvas'); c.width = st.video.videoWidth; c.height = st.video.videoHeight; c.getContext('2d').drawImage(st.video, 0, 0);
+      eye.set('snap'); armCamIdle(); c.toBlob(b => { if (opts.onPhoto) opts.onPhoto(b); }, 'image/jpeg', 0.9);   // a canvas JPEG carries no location data
+    }
+
+    // buttons: R1 events (community SDK names) and laptop keys. Ignored until ready (after the wake-up).
+    const on = (n, f) => root.addEventListener(n, e => { if (ready) f(e); });
+    const pressStart = () => { if (st.held) return; st.held = true; if (st.speaking) { stopSpeaking(); if (root.speechSynthesis) root.speechSynthesis.cancel(); }
+      mic(true).then(ok => { if (ok && st.held) eye.set('listening'); }); };
+    const pressEnd = () => { if (!st.held) return; st.held = false; if (opts.micMode !== 'always') mic(false);
+      eye.set('thinking'); if (opts.onAsk) opts.onAsk(); else { const t = setTimeout(() => say(opts.demoReply || 'I heard you!'), opts.thinkMs); st.timers.push(t); } };
+    on('longPressStart', pressStart); on('longPressEnd', pressEnd);
+    on('sideClick', () => st.cam ? snap() : camera(true));
+    on('pointerdown', () => { if (st.cam) camera(false); });                    // a tap on the screen turns the camera off
+    on('scrollUp', () => { ei = (ei + 1) % emotes.length; eye.set(emotes[ei]); });
+    on('scrollDown', () => { ei = (ei + emotes.length - 1) % emotes.length; eye.set(emotes[ei]); });
+    on('keydown', e => { if (e.repeat) return; if (e.code === 'Space') { e.preventDefault(); pressStart(); } else if (e.key === 'Enter') { if (st.cam) snap(); else camera(true); }
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowRight') root.dispatchEvent(new Event('scrollUp')); else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') root.dispatchEvent(new Event('scrollDown'));
+      else if (e.key === 'c') camera(!st.cam); else if (e.key === 'm') mic(!st.audio); });
+    on('keyup', e => { if (e.code === 'Space') pressEnd(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { camera(false); if (!(root.shadowApp && root.shadowApp.rec && root.shadowApp.rec.on)) mic(false); stopSpeaking(); } });   // v4.6: a recording keeps its mic   // never live in the background
+    if (opts.micMode === 'always' && ready) mic(true);
+
+    return { mic, camera, say, snap, stopSpeaking, set ready(v) { ready = !!v; if (ready && opts.micMode === 'always') mic(true); }, get ready() { return ready; },
+             get micOn() { return !!st.audio; }, get stream() { return st.audio; }, get camOn() { return !!st.cam; },
+             _streams() { return { audio: st.audio ? st.audio.getTracks().map(t => t.readyState) : [], cam: st.cam ? st.cam.getTracks().map(t => t.readyState) : [] }; } };
+  }
+  root.ShadowSenses = { attach };
+})(window);
+</script>
+<script>/* art-eyes.js — the eight Art Machines eyes (SE01, pieces S2612-104..119) drawn live on the R1.
+ * Ported from Art Machines' eyekit.py + designs.py (same geometry as the app eye: rim R, white RW, iris 0.76, pupil 0.26,
+ * collarette 0.47, glint upper left). Thinned for a 240 px screen so line spacing stays >= 2x line width (README rule).
+ * Light = the white-paper edition, dark = the black-paper edition with the pupil inverted (white), so the two are full inversions.
+ * Each eye moves on the knob Art Machines named: A pupil dilation, B lathe phase, C counter-rotating moire, D drawn along its one line,
+ * E endless tunnel zoom, F tilt and yaw, G globe yaw with precessing orbits, H golden-angle drift. Flat eyes are painted on a ball
+ * that slowly looks around. API: ArtEyes.draw(ctx, key, tSeconds, { dark, pup, shut, flash }) on a 240 x 282 coordinate space. */
+(function (root) {
+  const W = 240, H = 282, CX = 120, CY = 128, R = 96, RW = R - 2.6, IRIS = 0.76, COLL = 0.47, BAND = 246, TAU = Math.PI * 2;
+  const PENS = { light: { bg: '#ffffff', 1: '#d99a00', 2: '#1673c9', 3: '#0b2f5c', 4: '#111111' },
+                 dark:  { bg: '#0b0b0d', 1: '#f3c544', 2: '#4fd2ff', 3: '#ff5aa8', 4: '#f4f4f4' } };
+  const LW = 0.8;
+  const LOOKS = [
+    { key: 'A', label: 'Seven-layer iris' }, { key: 'B', label: 'Guilloche iris' }, { key: 'C', label: 'Moiré sunflower' },
+    { key: 'D', label: 'One-line spiral' }, { key: 'E', label: 'The tunnel' }, { key: 'F', label: 'Ridgeline eyeball' },
+    { key: 'G', label: 'Hidden-line globe' }, { key: 'H', label: 'Golden-angle iris' } ];
+
+  // iris painted on a ball (eyekit.ball): u, v in RW units -> screen
+  function ball(yaw, pitch) {
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    return (u, v) => { const z = Math.sqrt(Math.max(0, 1 - u * u - v * v)), y1 = v * cp + z * sp, z1 = -v * sp + z * cp;
+                       return [CX + (u * cy + z1 * sy) * RW, CY + y1 * RW]; };
+  }
+  const gaze = t => ball(0.17 * Math.sin(t * 0.23) + 0.07 * Math.sin(t * 0.61), 0.11 * Math.sin(t * 0.19) + 0.04 * Math.sin(t * 0.47));
+  function polarTo(ctx, pr, fr, n, a0, a1) {          // r(theta) in RW units, as eyekit.polar
+    a0 = a0 || 0; a1 = a1 === undefined ? TAU : a1;
+    for (let j = 0; j <= n; j++) { const a = a0 + (a1 - a0) * j / n, r = fr(a), p = pr(r * Math.cos(a), r * Math.sin(a)); j ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
+  }
+  const circ = (ctx, pr, r, n) => polarTo(ctx, pr, () => r, n || 96);
+  function pen(ctx, P, k, fn, lw) { ctx.beginPath(); fn(); ctx.strokeStyle = P[k]; ctx.lineWidth = lw || LW; ctx.stroke(); }
+
+  // ---- the common frame: rim, hatched shade crescent, glint, limbal rings, pupil ----
+  function glintPath(ctx) {
+    ctx.ellipse(CX - 0.30 * RW, CY - 0.34 * RW, 0.11 * RW, 0.065 * RW, -32 * Math.PI / 180, 0, TAU);
+    ctx.moveTo(CX - 0.16 * RW + 0.025 * RW, CY - 0.24 * RW); ctx.arc(CX - 0.16 * RW, CY - 0.24 * RW, 0.025 * RW, 0, TAU);
+  }
+  const frameCache = {};
+  function frame(ctx, P) {                            // perf: rim + ~150 hatch lines never move: drawn once per colour and scale, then blitted
+    const k = ctx.getTransform().a, key = P[4] + '@' + k;
+    let c = frameCache[key];
+    if (!c) { c = frameCache[key] = document.createElement('canvas'); c.width = Math.ceil(W * k); c.height = Math.ceil(H * k);
+      const g = c.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0); g.lineCap = 'round'; g.lineJoin = 'round'; frameDraw(g, P); }
+    ctx.drawImage(c, 0, 0, c.width / k, c.height / k);
+  }
+  function frameDraw(ctx, P) {
+    pen(ctx, P, 4, () => { for (let k = 0; k < 3; k++) { ctx.moveTo(CX + R - 0.4 - k * 1.1, CY); ctx.arc(CX, CY, R - 0.4 - k * 1.1, 0, TAU); } }, 0.9);
+    const o = RW * 0.19; ctx.save();
+    ctx.beginPath(); ctx.arc(CX, CY, RW - 0.5, 0, TAU); ctx.clip();
+    ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.arc(CX - o * 0.25, CY - o, RW, 0, TAU); ctx.clip('evenodd');
+    pen(ctx, P, 4, () => { for (let k = -2 * R; k < 2 * R; k += 2.6) { ctx.moveTo(CX + k - R, CY - R); ctx.lineTo(CX + k + R, CY + R); } }, 0.6);
+    ctx.restore();
+  }
+  function clipNoGlint(ctx) { ctx.beginPath(); ctx.rect(0, 0, W, H); glintPath(ctx); ctx.clip('evenodd'); }
+  function glintFill(ctx, P, dark) { if (!dark) return; ctx.beginPath(); glintPath(ctx); ctx.fillStyle = P[4]; ctx.fill(); }
+  function limbal(ctx, P, pr) {
+    pen(ctx, P, 4, () => { circ(ctx, pr, IRIS, 120); circ(ctx, pr, IRIS + 1.3 / RW, 120); }, 0.9);
+    pen(ctx, P, 3, () => circ(ctx, pr, IRIS - 0.03, 120));
+  }
+  function pupil(ctx, P, pr, pup) { ctx.beginPath(); circ(ctx, pr, pup, 72); ctx.fillStyle = P[4]; ctx.fill(); }
+  // the photo moment on the art eye: six blades close over the iris and snap open, then two gold rings race out
+  function shutter(ctx, P, sh, flash, dark) {
+    if (sh > 0.01) {
+      const n = 6, rot = sh * 0.9, RR = IRIS * RW + 1.5, ra = Math.max(0.5, RR * (1 - sh));
+      ctx.beginPath(); ctx.arc(CX, CY, RR, 0, TAU);
+      for (let k = 0; k <= n; k++) { const a = rot + k / n * TAU; k ? ctx.lineTo(CX + ra * Math.cos(a), CY + ra * Math.sin(a)) : ctx.moveTo(CX + ra * Math.cos(a), CY + ra * Math.sin(a)); }
+      ctx.fillStyle = dark ? '#f4f4f4' : '#141414'; ctx.fill('evenodd');
+      pen(ctx, { 4: '#7a7a7a' }, 4, () => { for (let k = 0; k < n; k++) { const a = rot + k / n * TAU, b = a + Math.PI / 2.2;
+        for (let j = 0; j <= 10; j++) { const t = j / 10, r = ra + (RR - ra) * t, aa = a + (b - a) * t * t; j ? ctx.lineTo(CX + r * Math.cos(aa), CY + r * Math.sin(aa)) : ctx.moveTo(CX + r * Math.cos(aa), CY + r * Math.sin(aa)); } } });
+    }
+    if (flash >= 0 && flash < 1) { const e = 1 - Math.pow(1 - flash, 3);
+      pen(ctx, { 4: dark ? '#f3c544' : '#d99a00' }, 4, () => { [0, 0.18].forEach(d => { const r = R + 4 + Math.max(0, e - d) * 40; ctx.moveTo(CX + r, CY); ctx.arc(CX, CY, r, 0, TAU); }); }, 2.2 * (1 - flash)); }
+  }
+
+  // ---- A: seven-layer iris (the avatar); knob: pupil dilation, the fibres start at the pupil so they stretch with it ----
+  function irisA(ctx, P, pr, t, pup) {
+    const FIB = 72, r0 = pup + 0.04, rE = IRIS - 0.04, twist = 0.9 + 0.15 * Math.sin(t * 0.3), wav = 0.03;
+    const ang = (i, r) => i / FIB * TAU + twist * (r - r0) + wav * Math.sin(9 * Math.PI * r + i * 0.7 + t * 0.6);
+    const coll = a => COLL + 0.03 * Math.sin(8 * a + 0.4 + t * 0.2);
+    const inner = [], outer = [];
+    for (let i = 0; i < FIB; i++) {
+      const rend = i % 2 === 0 ? rE : r0 + (rE - r0) * (0.80 + 0.12 * Math.sin(i)); let cur = null, ins = null;
+      for (let j = 0; j <= 16; j++) { const r = r0 + (rend - r0) * j / 16, a = ang(i, r), p = pr(r * Math.cos(a), r * Math.sin(a)), now = r <= coll(a);
+        if (now !== ins) { if (cur && !now) cur.push(p); cur = [p]; (now ? inner : outer).push(cur); ins = now; } else cur.push(p); }
+    }
+    for (let i = 0; i < FIB; i++) { const ra = COLL - 0.02, rb = rE - 0.03 * (i % 3); let cur = null;
+      for (let j = 0; j <= 12; j++) { const r = ra + (rb - ra) * j / 12, a = ang(i + 0.5, r);
+        if (r > coll(a) + 0.01) { const p = pr(r * Math.cos(a), r * Math.sin(a)); if (!cur) outer.push(cur = []); cur.push(p); } else cur = null; } }
+    const lines = L => L.forEach(l => { if (l.length > 1) { ctx.moveTo(l[0][0], l[0][1]); for (let k = 1; k < l.length; k++) ctx.lineTo(l[k][0], l[k][1]); } });
+    pen(ctx, P, 1, () => lines(inner)); pen(ctx, P, 2, () => lines(outer));
+    pen(ctx, P, 3, () => {
+      for (let k = 0; k < 12; k++) { const rc = 0.58 + 0.03 * Math.sin(k * 1.3), ac = ang(Math.round(k * FIB / 12), 0.58) + Math.PI / FIB;
+        const ln = 0.06 + 0.02 * Math.sin(k), wd = 0.045 + 0.015 * Math.sin(k * 2.1);
+        for (let j = 0; j <= 24; j++) { const s = j / 24 * TAU, r = rc + ln * Math.cos(s), a = ac + wd * Math.sin(s) * Math.pow(Math.abs(Math.sin(s)), 0.2) / Math.max(0.3, r);
+          const p = pr(r * Math.cos(a), r * Math.sin(a)); j ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); } }
+      polarTo(ctx, pr, coll, 200);
+      polarTo(ctx, pr, a => pup + 0.035 + 0.012 * Math.sin(40 * a), 480);
+      [0.67, 0.71].forEach((rf, m) => { for (let k = 0; k < 5; k++) { const a0 = k / 5 * TAU + m + (m ? -1 : 1) * t * 0.06; polarTo(ctx, pr, a => rf + 0.006 * Math.sin(11 * a), 24, a0, a0 + 0.8); } });
+    });
+  }
+  // ---- B: guilloche iris, rosette bands r = r0 + a sin(k theta + phase); knob: the phase turns like a lathe ----
+  function irisB(ctx, P, pr, t, pup) {
+    [[1, pup + 0.015, COLL, 13, 1], [2, COLL, IRIS - 0.015, 17, -1]].forEach(([k, a, b, kk, dir]) => {
+      const wl = TAU * (a + b) / 2 * RW / kk, copies = Math.max(4, Math.floor(wl / 2.4 / 1.2));
+      pen(ctx, P, k, () => { for (let c = 0; c < copies; c++) { const ph = c / copies * TAU + dir * t * 0.5; polarTo(ctx, pr, th => a + (b - a) * (0.5 + 0.5 * Math.sin(kk * th + ph)), 360); } });
+    });
+    pen(ctx, P, 3, () => { for (let c = 0; c < 4; c++) { const ph = c / 4 * TAU / 30 + t * 0.3; polarTo(ctx, pr, th => COLL + 0.07 * Math.sin(30 * th + ph) * (0.6 + 0.4 * Math.cos(5 * th + ph)), 720); } });
+  }
+  // ---- C: moire sunflower, two families of log spirals turning against each other + off-centre rings ----
+  function irisC(ctx, P, pr, t, pup) {
+    const n = 36, r0 = pup, r1 = IRIS;
+    ctx.save(); ctx.beginPath(); circ(ctx, pr, r1 - 0.005, 120); circ(ctx, pr, r0 + 0.005, 72); ctx.clip('evenodd');
+    [[1, 1, 0.16], [2, -1, -0.07]].forEach(([k, sgn, w]) => pen(ctx, P, k, () => {
+      for (let i = 0; i < n; i++) { const a0 = i / n * TAU + t * w;
+        for (let j = 0; j <= 30; j++) { const r = r0 * Math.pow(r1 / r0, j / 30), a = a0 + sgn * 1.55 * Math.log(r / r0), p = pr(r * Math.cos(a), r * Math.sin(a)); j ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); } } }));
+    pen(ctx, P, 3, () => { let rr = r0 * RW + 2;
+      while (rr < r1 * RW - 1.5) { const off = 1.6 * Math.sin(rr / 7 + t * 0.5) / RW, rq = rr / RW;
+        for (let j = 0; j <= 72; j++) { const a = j / 72 * TAU, p = pr(off + rq * Math.cos(a), -off * 0.6 + rq * Math.sin(a)); j ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
+        rr += 2.8 + 0.6 * Math.sin(rr / 4); } });
+    ctx.restore();
+  }
+  // ---- H: phyllotaxis iris (Vogel spiral dots); knob: nudge the golden angle and the spirals re-form ----
+  function irisH(ctx, P, pr, t, pup) {
+    const ga = Math.PI * (3 - Math.sqrt(5)) + 0.12 * Math.PI / 180 * Math.sin(t * 0.2), rin = (pup + 0.02) * RW, rout = (IRIS - 0.02) * RW, c = 2.5;
+    const by = { 1: [], 2: [], 3: [] };
+    for (let i = Math.floor((rin / c) ** 2); i < (rout / c) ** 2; i++) { const r = c * Math.sqrt(i), a = i * ga;
+      by[i % 21 === 0 ? 3 : r < COLL * RW ? 1 : 2].push([r / RW * Math.cos(a), r / RW * Math.sin(a), 0.45 + 0.6 * (r - rin) / (rout - rin)]); }
+    [1, 2, 3].forEach(k => pen(ctx, P, k, () => by[k].forEach(([u, v, d]) => { const p = pr(u, v); ctx.moveTo(p[0] + d, p[1]); ctx.arc(p[0], p[1], d, 0, TAU); })));
+  }
+  function flatEye(irisFn) {
+    return (ctx, P, t, o) => { const pr = gaze(t); frame(ctx, P); ctx.save(); clipNoGlint(ctx); irisFn(ctx, P, pr, t, o.pup); limbal(ctx, P, pr); pupil(ctx, P, pr, o.pup); ctx.restore(); glintFill(ctx, P, o.dark); };
+  }
+  // ---- E: the avatar at the end of a tunnel; knob: rings shrink by 1.06 and wrap, an endless zoom into the pupil ----
+  function eyeE(ctx, P, t, o) {
+    const q = 1.06, z = t * 0.45, n = Math.floor(z), ph = z - n;
+    ctx.save(); ctx.beginPath(); ctx.rect(4, 4, W - 8, BAND - 6); ctx.arc(CX, CY, R + 1.5, 0, TAU); ctx.clip('evenodd');
+    [2, 3].forEach(k => pen(ctx, P, k, () => { for (let i = 0, r; (r = (R + 3) * Math.pow(q, i - ph)) < 200; i++) { if ((i + n) % 2 !== k - 2) continue;
+      for (let j = 0; j <= 160; j++) { const a = j / 160 * TAU, rr = r * (1 + 0.03 * Math.sin(7 * a + (i + n) * 0.22)); j ? ctx.lineTo(CX + rr * Math.cos(a), CY + rr * Math.sin(a)) : ctx.moveTo(CX + rr * Math.cos(a), CY + rr * Math.sin(a)); } } }));
+    ctx.restore(); EYES.A(ctx, P, t, o);
+  }
+  // ---- F: ridgeline eyeball, hidden-line rows with a running horizon; knob: tilt and yaw ----
+  const F_NX = Math.floor((W - 12) / 1) + 1, F_HZ = new Float32Array(F_NX);
+  function eyeF(ctx, P, t, o) {
+    const tilt = 0.42 + 0.08 * Math.sin(t * 0.4), cx = CX + 7 * Math.sin(t * 0.3), spin = t * 0.15, fibN = 60, hz = F_HZ, pup = o.pup;
+    hz.fill(1e9);
+    const paths = { 1: new Path2D(), 2: new Path2D(), 3: new Path2D(), 4: new Path2D() };   // perf: straight into paths, no point arrays
+    for (let y = 266; y >= 8; y -= 2.6) {
+      let ck = -1, cp = null; const dy = y - CY, dy2 = dy * dy;
+      for (let i = 0; i < F_NX; i++) { const x = 6 + i, dx = x - cx, rr = Math.sqrt(dx * dx + dy2) / RW;
+        let lift = 0;
+        if (rr < 1) { lift = RW * 0.55 * Math.sqrt(1 - rr * rr);
+          if (rr < IRIS) { lift += RW * 0.06 * Math.sqrt(Math.max(0, 1 - (rr / IRIS) ** 2));
+            if (rr > pup) lift += 1.5 * Math.cos(fibN * (Math.atan2(dy, dx) + spin + 0.9 * (rr - 0.3))) * Math.sin(Math.PI * (rr - pup) / (IRIS - pup));
+            else lift -= RW * 0.05 * Math.sqrt(1 - (rr / pup) ** 2); } }
+        const sy = y - tilt * lift, vis = sy < hz[i] - 0.05 && sy < BAND - 2; if (sy < hz[i]) hz[i] = sy;
+        const k = !vis ? -1 : rr < pup ? 4 : rr < COLL ? 1 : rr < IRIS ? 2 : rr < 1 ? 4 : 3;
+        if (k !== ck) { if (k > 0) { cp = paths[k]; cp.moveTo(x, sy); } else cp = null; ck = k; } else if (cp) cp.lineTo(x, sy); }
+    }
+    [3, 4, 2, 1].forEach(k => { ctx.strokeStyle = P[k]; ctx.lineWidth = LW; ctx.stroke(paths[k]); });
+  }
+  // ---- G: hidden-line globe with loxodrome iris fibres and three orbits; knob: the globe yaws and the orbits precess ----
+  function eyeG(ctx, P, t, o) {
+    const yaw = (24 + 32 * Math.sin(t * 0.25)) * Math.PI / 180, pit = (-14 + 7 * Math.sin(t * 0.31)) * Math.PI / 180, Rg = RW * 0.92;
+    const cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit);
+    const rot = (x, y, z) => { const y1 = y * cp - z * sp, z1 = y * sp + z * cp; return [x * cyw + z1 * syw, y1, -x * syw + z1 * cyw]; };
+    const sph = (pa, az) => [Math.sin(pa) * Math.cos(az), Math.sin(pa) * Math.sin(az), Math.cos(pa)];
+    function emit(n, f, scale, hide) { let down = false;       // perf: f(u) gives the point; no point arrays per line
+      for (let j = 0; j <= n; j++) { const p = f(j / n), q = rot(p[0], p[1], p[2]), sx = CX + q[0] * scale, sy = CY + q[1] * scale;
+        const vis = hide ? (q[2] > 0 || Math.hypot(sx - CX, sy - CY) > hide) : q[2] > 0;
+        if (vis) { down ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); down = true; } else down = false; } }
+    const aI = Math.asin(IRIS), aP = Math.asin(o.pup), aC = Math.asin(COLL);
+    pen(ctx, P, 4, () => {
+      for (let lat = aI + 0.14; lat < Math.PI; lat += 15 * Math.PI / 180) emit(96, u => sph(lat, u * TAU), Rg);
+      for (let m = 0; m < 24; m++) emit(30, u => sph(aI + (Math.PI - aI) * u, m / 24 * TAU), Rg);
+      [aI, aI + 0.014].forEach(a => emit(120, u => sph(a, u * TAU), Rg));
+    }, 0.6);
+    pen(ctx, P, 3, () => emit(120, u => sph(aC, u * TAU), Rg));
+    pen(ctx, P, 1, () => { for (let i = 0; i < 60; i++) { const a0 = i / 60 * TAU; emit(12, u => { const s = aP + (aC - aP) * u; return sph(s, a0 + 2.2 * (s - aP)); }, Rg); } });
+    pen(ctx, P, 2, () => { for (let i = 0; i < 60; i++) { const a0 = i / 60 * TAU; emit(12, u => { const s = aC + (aI - aC) * u; return sph(s, a0 + 2.2 * (s - aP)); }, Rg); } });
+    pen(ctx, P, 3, () => [[62, 0.3, 1.18, 1], [-55, 1.9, 1.30, -1], [78, 4.0, 1.42, 1]].forEach(([ti, ph, rk, dir]) => {
+      const A = ti * Math.PI / 180, B = ph + dir * t * 0.18 * rk;
+      [0, 1.4].forEach(dr => emit(240, u => { const a = u * TAU, x = Math.cos(a), y = Math.sin(a) * Math.cos(A), z = Math.sin(a) * Math.sin(A), f = 1 + dr / (Rg * rk);
+        return [(x * Math.cos(B) - y * Math.sin(B)) * f, (x * Math.sin(B) + y * Math.cos(B)) * f, z * f]; }, Rg * rk, Rg)); }));
+    ctx.beginPath(); for (let j = 0; j <= 72; j++) { const q = rot(...sph(aP, j / 72 * TAU)); j ? ctx.lineTo(CX + q[0] * Rg, CY + q[1] * Rg) : ctx.moveTo(CX + q[0] * Rg, CY + q[1] * Rg); } ctx.fillStyle = P[4]; ctx.fill();
+    pen(ctx, P, 4, () => { ctx.moveTo(CX + Rg, CY); ctx.arc(CX, CY, Rg, 0, TAU); ctx.moveTo(CX + Rg + 1.2, CY); ctx.arc(CX, CY, Rg + 1.2, 0, TAU); }, 0.9);
+  }
+  // ---- D: the avatar as one Archimedean line; amplitude follows the eye's darkness; knob: drawn along the line ----
+  const Dcache = {};
+  function eyeD(ctx, P, t, o) {
+    const key = o.dark ? 'dark' : 'light';
+    if (!Dcache.pts) {            // tone map: the seven-layer eye drawn once, blurred, read back
+      const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); EYES.A(g, PENS.light, 0, { pup: 0.26, dark: false });
+      const b = document.createElement('canvas'); b.width = W; b.height = H; const bg = b.getContext('2d'); bg.filter = 'blur(3px)'; bg.drawImage(c, 0, 0);
+      const img = bg.getImageData(0, 0, W, H).data, dk = (x, y) => { const i = (Math.min(H - 1, Math.max(0, y | 0)) * W + Math.min(W - 1, Math.max(0, x | 0))) * 4; return 1 - (img[i] + img[i + 1] + img[i + 2]) / 765; };
+      const pitch = 2.4, rmax = R + 1, turns = rmax / pitch, L = Math.PI * rmax * rmax / pitch, n = Math.floor(L / 0.45);
+      const xs = new Float32Array(n), ys = new Float32Array(n), dd = new Float32Array(n), rs = new Float32Array(n), th = new Float32Array(n), ss = new Float32Array(n);
+      let s = 0, px = CX, py = CY;
+      for (let i = 0; i < n; i++) { const tt = Math.sqrt(i / (n - 1)) * turns * TAU, r = pitch * tt / TAU, x = CX + r * Math.cos(tt), y = CY + r * Math.sin(tt);
+        s += Math.hypot(x - px, y - py); px = x; py = y; rs[i] = r; th[i] = tt; ss[i] = s; dd[i] = dk(x, y); }
+      const inside = Array.from(dd).filter((v, i) => rs[i] < R).sort((a, b) => a - b), lo = inside[Math.floor(inside.length * 0.05)], hi = inside[Math.floor(inside.length * 0.97)];
+      for (let i = 0; i < n; i++) { const d = rs[i] > R + 0.5 ? 0 : Math.min(1, Math.max(0, (dd[i] - lo) / Math.max(hi - lo, 1e-3)));
+        const rr = rs[i] + 0.62 * pitch * Math.pow(d, 0.8) * Math.sin(TAU * ss[i] / 3.2); xs[i] = CX + rr * Math.cos(th[i]); ys[i] = CY + rr * Math.sin(th[i]); }
+      Dcache.pts = { xs, ys, n };
+    }
+    const { xs, ys, n } = Dcache.pts, cyc = 13, u = (t % cyc) / 9, upto = Math.min(n - 1, Math.floor(n * Math.min(1, u) ** 0.85));
+    if (!Dcache[key] || Dcache[key].upto > upto) { const c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2; Dcache[key] = { c, g: c.getContext('2d'), upto: 0 }; }
+    const D = Dcache[key];
+    if (upto > D.upto) { const g = D.g; g.setTransform(2, 0, 0, 2, 0, 0); g.beginPath(); g.moveTo(xs[D.upto], ys[D.upto]); for (let i = D.upto + 1; i <= upto; i++) g.lineTo(xs[i], ys[i]);
+      g.strokeStyle = P[4]; g.lineWidth = 0.7; g.lineJoin = 'round'; g.stroke(); D.upto = upto; }
+    ctx.drawImage(D.c, 0, 0, W, H);
+    if (u < 1) { const p = [xs[upto], ys[upto]]; ctx.beginPath(); ctx.arc(p[0], p[1], 1.6, 0, TAU); ctx.fillStyle = P[1]; ctx.fill(); }   // the pen tip
+  }
+
+  const EYES = { A: flatEye(irisA), B: flatEye(irisB), C: flatEye(irisC), D: eyeD, E: eyeE, F: eyeF, G: eyeG, H: flatEye(irisH) };
+  function draw(ctx, key, t, o) {
+    o = Object.assign({ dark: false, pup: 0.26, shut: 0, flash: -1 }, o || {}); const P = o.dark ? PENS.dark : PENS.light;
+    ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, BAND); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, BAND); ctx.clip(); (EYES[key] || EYES.A)(ctx, P, t, o); shutter(ctx, P, o.shut, o.flash, o.dark); ctx.restore();
+  }
+  root.ArtEyes = { draw, LOOKS, PENS };
+})(window);
+</script>
+
+<script>
+/* Pack Leader: Sid's R1 game (a second creation beside Shadow's eye; Shadow's eye is not changed).
+ * Shadow trains Sid the way Sid trains Gracie: a marker ("Yes!"), a treat, a title to work toward.
+ * Design: https://claude.ai/artifact/1oiBSgQ5oB896uL9R17NQ7 (Claude Doc "Pack Leader: Sid's R1 game (design)").
+ *
+ * Engine: ShadowEye, ShadowSenses and ArtEyes are copied byte for byte from r1-eye/public/index.html by src/assemble.py.
+ * Controls (same hands as Shadow's eye): wheel = move through the card, press = "Yes!", hold = talk (latched: hold again
+ * to stop), tap = photo proof, swipe left/right = wheel, swipe up = light/dark, swipe down = next unlocked eye.
+ * Laptop: arrows = wheel, Enter = press, Space = hold, P = photo, D = light/dark, L = next eye.
+ *
+ * Link settings (remembered on the device, own keys pack_*):
+ *   ?mail=<Shadow's Apps Script /exec>&ms=<its secret>  game mail goes through Shadow's existing script, tagged [Game]
+ *   ?card=<card script /exec>&cs=<card secret>        the daily card (optional; its own secret, sent by POST, never in a URL)
+ *   ?voice=0 captions only   ?frame=1 phone/laptop preview with buttons   ?demo=1 demo clock + seeded history (preview only)
+ * Privacy: the public code holds only generic quests. Sid's real card comes from his own Drive through his own script.
+ */
+(function () {
+  'use strict';
+  const VERSION = 'PL 0.2';
+  const q = new URLSearchParams(location.search);
+  const DEMO = q.get('demo') === '1' || !!window.PACK_DEMO;
+  const FRAMED = q.get('frame') === '1' || (!!window.PACK_DEMO && q.get('frame') !== '0');
+  const SEASON = { name: 'Season 1', start: '2026-12-16', end: '2027-03-31' };
+  const LANES = {
+    body:   { label: 'Body',       color: '#ff5a3c', pal: 'ember',  base: 10, weight: 30 },
+    pack:   { label: 'Pack',       color: '#ff9f1c', pal: 'gracie', base: 10, weight: 20 },
+    bank:   { label: 'Bank',       color: '#1fae66', pal: 'aurora', base: 15, weight: 30 },
+    heart:  { label: 'Heart',      color: '#ff4f9a', pal: 'zoop',   base: 10, weight: 20 },
+    boss:   { label: 'Boss',       color: '#d9a400', pal: 'galaxy', base: 50 },
+    lights: { label: 'Lights out', color: '#6d7cff', pal: 'ocean',  base: 10 },
+  };
+  const FOUR = ['body', 'pack', 'bank', 'heart'];
+  const PROOF = { said: 1, shown: 1.5, seen: 2 };
+  const TITLES = [{ name: 'Pup', legs: 0 }, { name: 'Green dog', legs: 3 }, { name: 'Working dog', legs: 6 }, { name: 'Titled dog', legs: 9 },
+                  { name: 'Service grade', legs: 12 }, { name: 'Fighter', legs: 15, cash: true }];
+  const TIERS = {
+    rest:   { word: 'Rest day',    body: 'Easy walk, then lights out' },
+    easy:   { word: 'Easy day',    body: '5-min shadow-box round' },
+    steady: { word: 'Steady day',  body: '15-min run or box' },
+    hard:   { word: 'Go-hard day', body: '30-min fighter block' },
+    max:    { word: 'Go-hard day', body: '60-min fighter block' },
+  };
+  const SLEEP = [null, { w: 'rough', t: 'rest' }, { w: 'meh', t: 'easy' }, { w: 'ok', t: 'steady' }, { w: 'good', t: 'hard' }, { w: 'great', t: 'max' }];
+  const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  // generic quests: the built-in card when no daily card has arrived (nothing private in here)
+  const POOL = {
+    pack:  ['10-min training with Gracie', 'Long sniff walk with Gracie', 'Teach Gracie one new trick', 'Brush and paws check', 'Gracie’s routine on time', 'Play tug, then a calm down'],
+    bank:  ['One money move today', 'Check one bill’s due date', 'Decide one subscription', 'Log today’s spending', 'No delivery food today', 'Send one invoice'],
+    heart: ['Answer one Heart question', 'Say one thing you want', 'Pick one photo you like', 'Name one hard no', 'Plan one social thing'],
+    boss:  ['Close your biggest open loop'],
+  };
+
+  // ---------- clock and days (a game day runs 4am to 4am, so a late night counts for the day before) ----------
+  let demoOffset = 0;
+  const demoMorning = () => { const n = new Date(), m = new Date(n); m.setHours(7, 30, 0, 0); return m - n; };
+  if (window.PACK_DEMO) demoOffset = demoMorning();
+  if (DEMO && /^\d\d:\d\d$/.test(q.get('at') || '')) { const n = new Date(), m = new Date(n); m.setHours(+q.get('at').slice(0, 2), +q.get('at').slice(3), 0, 0); demoOffset = m - n; }
+  const NOW = () => new Date(Date.now() + demoOffset);
+  const pad2 = n => ('0' + n).slice(-2);
+  const keyOf = d => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  const dayKey = (d) => { const x = new Date((d || NOW()).getTime()); if (x.getHours() < 4) x.setDate(x.getDate() - 1); return keyOf(x); };   // local clock, so the 14 Mar change doesn't move it
+  const kDate = k => new Date(k + 'T12:00:00');
+  const addDays = (k, n) => keyOf(new Date(kDate(k).getTime() + n * 864e5));
+  const dow = k => kDate(k).getDay();                     // 0 = Sunday, 6 = Saturday
+  const hour = () => NOW().getHours() + NOW().getMinutes() / 60;
+  const isLate = () => { const h = hour(); return h >= 23 || h < 4; };
+
+  // ---------- storage (own keys; never touches Shadow's eye's settings) ----------
+  const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+               set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} try { window.creationStorage && window.creationStorage.plain.setItem(k, btoa(unescape(encodeURIComponent(v)))); } catch (e) {} } };
+  const recallCS = k => new Promise(ok => { try { if (!window.creationStorage) return ok(null);
+    window.creationStorage.plain.getItem(k).then(b => ok(b ? decodeURIComponent(escape(atob(b))) : null), () => ok(null)); } catch (e) { ok(null); } });
+  const CFG = { mail: '', secret: '', card: '', cardSecret: '', voice: q.get('voice') !== '0', speakAll: q.get('speak') === 'all' || LS.get('pack_speak') === 'all' };
+  if (q.get('speak') === 'all' || q.get('speak') === 'quiet') LS.set('pack_speak', q.get('speak'));
+  const okUrl = u => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$|^http:\/\/localhost(:\d+)?\//.test(u || '');
+  if (!DEMO) {
+    if (okUrl(q.get('mail'))) LS.set('pack_mail', q.get('mail'));
+    if (q.get('ms')) LS.set('pack_ms', q.get('ms'));
+    if (okUrl(q.get('card'))) LS.set('pack_card', q.get('card'));
+    if (q.get('cs')) LS.set('pack_cs', q.get('cs'));
+    CFG.mail = LS.get('pack_mail') || ''; CFG.secret = LS.get('pack_ms') || ''; CFG.card = LS.get('pack_card') || ''; CFG.cardSecret = LS.get('pack_cs') || '';
+    if (['mail', 'ms', 'card', 'cs'].some(k => q.has(k))) { try { ['mail', 'ms', 'card', 'cs'].forEach(k => q.delete(k)); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); } catch (e) {} }
+    if (!CFG.mail && okUrl(LS.get('shadow_mail'))) { CFG.mail = LS.get('shadow_mail'); CFG.secret = LS.get('shadow_ms') || ''; }   // same site as Shadow's eye: read only
+  }
+  const fresh = () => ({ v: 1, days: {}, treats: 0, unsent: [], look: 'glass', titleIdx: 0, eyes: 0, cash: false, said: {}, theme: 'light', cards: {}, rewards: [], trials: {}, season: '' });
+  let S = fresh();
+  const STATE_KEY = DEMO ? 'pack_demo_state' : 'pack_state';
+  function save() { if (DEMO) return; const j = JSON.stringify(S); LS.set(STATE_KEY, j); if (!save.bak || Date.now() - save.bak > 6 * 3600e3) { save.bak = Date.now(); LS.set(STATE_KEY + '_bak', j); } }
+  function day(k) { k = k || dayKey(); return S.days[k] || (S.days[k] = { done: {}, tier: null, sleep: 0 }); }
+
+  // ---------- engine ----------
+  document.body.classList.toggle('framed', FRAMED);
+  const stage = document.getElementById('stage'), hud = document.getElementById('hud'), flyEl = document.getElementById('fly');
+  const eye = ShadowEye.mount(document.getElementById('eye'), { bg: 'night', mode: 'light', state: 'sleeping' });
+  const senses = ShadowSenses.attach(eye, { ready: false, micMode: 'hold', onPhoto: b => { const f = senses._onPhoto; senses._onPhoto = null; if (f) f(b); } });
+  const art = document.getElementById('art'), actx = art.getContext('2d');
+  function fit() {
+    let s = 1;
+    if (FRAMED) { s = Math.max(1, Math.min(2.2, (innerHeight - 130) / 282, (innerWidth - 64) / 240)); stage.style.width = 240 * s + 'px'; stage.style.height = 282 * s + 'px'; }
+    else { stage.style.width = innerWidth + 'px'; stage.style.height = innerHeight + 'px'; s = Math.min(innerWidth / 240, innerHeight / 282); }
+    const d = window.devicePixelRatio || 1, w = stage.clientWidth, h = stage.clientHeight, k = Math.min(w / 240, h / 282);
+    art.width = Math.round(w * d); art.height = Math.round(h * d); fit.k = k * d; fit.ox = (w - 240 * k) / 2 * d; fit.oy = (h - 282 * k) / 2 * d;
+  }
+  fit(); addEventListener('resize', fit);
+
+  // ---------- looks: the glass eye, then the Art Machines eyes A to H as they unlock ----------
+  const unlockedEyes = () => Math.min(8, S.titleIdx + Math.floor(S.treats / 1000));
+  const looks = () => ['glass'].concat(ArtEyes.LOOKS.slice(0, unlockedEyes()).map(l => l.key));
+  const lookLabel = k => k === 'glass' ? 'Glass eye' : (ArtEyes.LOOKS.find(l => l.key === k) || {}).label || k;
+  const ART_HIDE = new Set(['sleeping', 'awaken', 'waking', 'listening', 'speaking']);
+  let artShow = false, artSince = 0, artLast = 0, pupV = 0.26, shutAt = 0;
+  function artLoop(now) {
+    requestAnimationFrame(artLoop);
+    const on = S.look !== 'glass' && looks().includes(S.look);
+    if (!on) { if (artShow) { art.style.opacity = '0'; artShow = false; eye.cover(false); } return; }
+    if (now - artLast < 40) return; artLast = now;
+    const show = awake && !ART_HIDE.has(eye.state);
+    if (show !== artShow) { artShow = show; artSince = now; art.style.opacity = show ? '1' : '0'; if (!show) eye.cover(false); }
+    if (show && now - artSince > 320) eye.cover(true);
+    if (!show && now - artSince > 320) return;
+    pupV += (0.26 + 0.022 * Math.sin(now / 700) + (eye.state === 'happy' || eye.state === 'excited' ? 0.03 : 0) - pupV) * 0.12;
+    const dt = shutAt ? now - shutAt : 1e9, ein = x => x * x * x, eout = x => 1 - Math.pow(1 - x, 3);
+    const shut = dt < 160 ? ein(dt / 160) : dt < 260 ? 1 : dt < 420 ? 1 - eout((dt - 260) / 160) : 0, flash = dt >= 420 && dt < 1000 ? (dt - 420) / 580 : -1;
+    actx.setTransform(fit.k, 0, 0, fit.k, fit.ox, fit.oy); actx.clearRect(-fit.ox, -fit.oy, art.width, art.height);
+    ArtEyes.draw(actx, S.look, now / 1000, { dark: S.theme === 'dark', pup: pupV, shut, flash });
+  }
+  requestAnimationFrame(artLoop);
+
+  // ---------- the card ----------
+  function seedOf(k) { let h = 7; for (const c of k) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
+  function builtInCard(k) {
+    const s = seedOf(k), pick = (a, i) => a[(s + i * 7) % a.length];
+    return { day: k, source: 'built-in', quests: [
+      { lane: 'pack', title: pick(POOL.pack, 1) }, { lane: 'bank', title: pick(POOL.bank, 2) },
+      { lane: 'heart', title: pick(POOL.heart, 3) }, { lane: 'boss', title: POOL.boss[0] } ] };
+  }
+  function cardFor(k) { return S.cards[k] || (k === dayKey() && window.PACK_DEMO && window.PACK_DEMO.card) || builtInCard(k); }
+  function quests(k) {
+    k = k || dayKey(); const c = cardFor(k), d = day(k), tier = d.tier || 'steady';
+    const list = [{ lane: 'body', title: (c.body && c.body[tier]) || TIERS[tier].body }];
+    FOUR.slice(1).concat('boss').forEach(l => { const x = (c.quests || []).find(z => z.lane === l); if (x) list.push(x); });
+    const h = hour(); if (k === dayKey() && (h >= 21 || h < 4)) list.push({ lane: 'lights', title: 'Lights out: phone down, bed' });
+    return list.map(x => Object.assign({ treats: x.treats || LANES[x.lane].base }, x));
+  }
+  function fetchCard(k) {
+    if (DEMO || !okUrl(CFG.card)) return Promise.resolve(null);
+    const ac = window.AbortController ? new AbortController() : null; setTimeout(() => ac && ac.abort(), 12000);
+    return fetch(CFG.card, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ secret: CFG.cardSecret || CFG.secret, day: k }), signal: ac ? ac.signal : undefined })
+      .then(r => r.json()).then(j => (j && j.ok && j.card) ? j.card : null).catch(() => null);
+  }
+  // A card is data from outside: keep only known fields, as plain numbers and short plain words (H4); money figures never reach the
+  // screen or the voice (M9).
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const num = (v, lo, hi) => { const n = Math.round(Number(v)); return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : null; };
+  const noMoney = t => String(t).replace(/[$£€¥₹]\s?\d[\d,.]*\s*[kKmM]?\b|\b\d[\d,.]*\s*(dollars|bucks|usd|k)\b/gi, '').replace(/[$£€¥₹]/g, '').replace(/\s{2,}/g, ' ').replace(/\s+([.,;:!?])/g, '$1').trim();
+  const words = (v, n) => noMoney(String(v == null ? '' : v).replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f<>]/g, ' ')).slice(0, n);
+  const isDay = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  function cleanCard(c) {
+    if (!c || typeof c !== 'object' || !isDay(c.day)) return null;
+    const o = { day: c.day, stale: !!c.stale, cash: c.cash === true };
+    if (c.readiness != null) { const r = num(c.readiness, 0, 100); if (r != null) o.readiness = r; }
+    if (Array.isArray(c.quests)) o.quests = c.quests.filter(x => x && ['pack', 'bank', 'heart', 'boss'].includes(x.lane)).slice(0, 4)
+      .map(x => { const y = { lane: x.lane, title: words(x.title, 48) || LANES[x.lane].label + ' quest' }; const t = num(x.treats, 1, 100); if (t != null) y.treats = t; if (x.say) y.say = words(x.say, 120); return y; });
+    if (c.body && typeof c.body === 'object') { o.body = {}; Object.keys(TIERS).forEach(t => { if (has(c.body, t) && c.body[t]) o.body[t] = words(c.body[t], 40); }); }
+    if (Array.isArray(c.seen)) o.seen = c.seen.filter(x => x && isDay(x.day) && ['body', 'pack', 'bank', 'heart', 'boss'].includes(x.lane)).slice(0, 10)
+      .map(x => { const y = { day: x.day, lane: x.lane, note: words(x.note, 60) }; const t = num(x.treats, 1, 100); if (t != null) y.treats = t; return y; });
+    if (Array.isArray(c.rewards)) o.rewards = c.rewards.map(r => r && { at: num(r.at, 1, 1e6), name: words(r.name, 60) }).filter(r => r && r.at && r.name).sort((a, b) => a.at - b.at).slice(0, 20);
+    return o;
+  }
+  function applyCard(c) {
+    c = cleanCard(c); if (!c) return [];
+    const out = []; if (!c.stale) S.cards[c.day] = c;
+    Object.keys(S.cards).sort().slice(0, -5).forEach(k => delete S.cards[k]);          // keep the last 5 cards only
+    if (c.cash) S.cash = true;
+    if (c.rewards) S.rewards = c.rewards;
+    (c.seen || []).forEach(s => {                                                       // the overnight job saw proof in real data
+      if (s.day < seasonFloor() || s.day > dayKey() || S.trials[lastSundayOn(s.day)] != null) return;         // not before the season, and a closed trial week stays closed
+      const d = S.days[s.day] || (S.days[s.day] = { done: {}, tier: null, sleep: 0 }); const lane = s.lane, was = d.done[lane];
+      if (was && was.proof === 'seen') return;
+      const full = Math.round((s.treats || LANES[lane].base) * PROOF.seen), pay = Math.max(0, full - (was ? was.treats : 0));
+      d.done[lane] = { proof: 'seen', treats: Math.max(full, was ? was.treats : 0), at: was ? was.at : Date.now(), note: s.note || '' };
+      S.treats += pay; const what = s.note && !quiet(lane) ? 'I saw ' + s.note + '.' : 'I saw your ' + LANES[lane].label + ' quest.'; out.push(was ? what + ' Doubled.' : what + ' I counted it for you.');
+      if (!d.fullPack && FOUR.every(l => laneDone(d, l))) { d.fullPack = true; S.treats += 25; out.push('That made a full pack.'); }
+    });
+    if (c.day === dayKey() && c.readiness != null && !day().tier) { const r = c.readiness; day().tier = r >= 90 ? 'max' : r >= 75 ? 'hard' : r >= 57 ? 'steady' : r >= 50 ? 'easy' : 'rest'; day().ring = r; }
+    save(); return out;
+  }
+
+  // ---------- scoring ----------
+  const laneDone = (d, l) => !!(d && (d.done[l] || (l === 'body' && d.tier === 'rest' && d.done.lights)));
+  const dayCounts = k => { const d = S.days[k]; if (!d) return false; if (d.tier === 'rest' && d.done.lights) return true;   // recovery keeps the streak
+    return laneDone(d, 'body') && ['pack', 'bank', 'heart', 'boss'].some(l => d.done[l]); };
+  function streak() {
+    let k = dayKey(), n = 0; if (!dayCounts(k)) k = addDays(k, -1);
+    for (let i = 0; i < 500 && k >= seasonFloor(); i++, k = addDays(k, -1)) { if (dayCounts(k)) n++; else if (dow(k) !== 6) break; }
+    return n;
+  }
+  const seasonFloor = () => DEMO ? '2000-01-01' : SEASON.start;                // test days before 16 Dec never count
+  const firstDay = () => { if (!DEMO) return SEASON.start; const ks = Object.keys(S.days).sort(); return ks.length && ks[0] < SEASON.start ? ks[0] : SEASON.start; };
+  function trial(sun) {                                    // the week Monday..Sunday ending on `sun`
+    const ks = []; for (let i = 6; i >= 0; i--) { const k = addDays(sun, -i); if (k >= firstDay()) ks.push(k); }
+    const avail = Math.max(1, ks.filter(k => dow(k) !== 6).length), parts = {};
+    let score = 0; FOUR.forEach(l => { const n = ks.filter(k => laneDone(S.days[k], l)).length; parts[l] = Math.min(1, n / avail); score += LANES[l].weight * parts[l]; });
+    return { score: S.trials && S.trials[sun] != null && !DEMO ? S.trials[sun] : Math.round(score), parts, days: ks.length };
+  }
+  function lastSunday(k) { k = k || dayKey(); while (dow(k) !== 0) k = addDays(k, -1); return k; }
+  function lastSundayOn(k) { let s = k; while (dow(s) !== 0) s = addDays(s, 1); return s; }       // the Sunday that closes k's trial week
+  function legs() {
+    const out = []; let sun = lastSunday(firstDay()); if (sun < firstDay()) sun = addDays(sun, 7);
+    const today = dayKey(), closed = s => s < today || (s === today && hour() >= 18);
+    for (; sun <= today && sun <= SEASON.end && out.length < 30; sun = addDays(sun, 7)) {
+      if (!closed(sun)) continue;
+      if (S.trials[sun] == null && !DEMO) { S.trials[sun] = trial(sun).score; save(); }          // frozen at Sunday 6 PM
+      if ((S.trials[sun] != null ? S.trials[sun] : trial(sun).score) >= 70) out.push(sun);
+    }
+    return out;
+  }
+  function titleIdx() { const n = legs().length; let i = 0; TITLES.forEach((t, j) => { if (n >= t.legs && (!t.cash || S.cash)) i = j; }); return i; }
+
+  // ---------- sound: a clicker for "Yes!", a beat for the big ones ----------
+  let AC = null; const ac = () => AC || (AC = new (window.AudioContext || window.webkitAudioContext)());
+  function blip(t, f, d, g, type) { const c = ac(), o = c.createOscillator(), gn = c.createGain(); o.type = type || 'square'; o.frequency.value = f;
+    gn.gain.setValueAtTime(g, t); gn.gain.exponentialRampToValueAtTime(0.0008, t + d); o.connect(gn); gn.connect(c.destination); o.start(t); o.stop(t + d + 0.02); }
+  function clicker() { try { const t = ac().currentTime + 0.01; blip(t, 2900, 0.025, 0.09); blip(t + 0.055, 2300, 0.03, 0.08); } catch (e) {} }
+  function beat(big) {                                  // 2 bars at 140 bpm: kick, clap, hats, a rising line (Gracie's beats come later)
+    try { const c = ac(), t0 = c.currentTime + 0.05, s = 60 / 140 / 4;
+      const kick = t => { const o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+        g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18); o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.2); };
+      const noise = (t, d, g, hp) => { const b = c.createBuffer(1, c.sampleRate * d, c.sampleRate), x = b.getChannelData(0); for (let i = 0; i < x.length; i++) x[i] = Math.random() * 2 - 1;
+        const n = c.createBufferSource(), f = c.createBiquadFilter(), gn = c.createGain(); n.buffer = b; f.type = 'highpass'; f.frequency.value = hp;
+        gn.gain.setValueAtTime(g, t); gn.gain.exponentialRampToValueAtTime(0.001, t + d); n.connect(f); f.connect(gn); gn.connect(c.destination); n.start(t); };
+      const steps = big ? 32 : 16, notes = [0, 3, 7, 10, 12, 15, 19, 24];
+      for (let i = 0; i < steps; i++) { const t = t0 + i * s;
+        if (i % 8 === 0 || i % 16 === 10) kick(t); if (i % 8 === 4) noise(t, 0.12, 0.22, 900); if (i % 2 === 0) noise(t, 0.03, 0.06, 7000);
+        if (i % 4 === 2) blip(t, 220 * Math.pow(2, notes[(i / 4 | 0) % notes.length] / 12), 0.16, 0.05, 'triangle'); }
+      blip(t0 + steps * s, 880, 0.5, 0.06, 'triangle'); } catch (e) {}
+  }
+
+  // ---------- speaking: the R1 voice on the device, the browser voice in a preview ----------
+  let capT = 0, capText = '';
+  function caption(text, ms) { capText = text || ''; clearTimeout(capT); if (ms) capT = setTimeout(() => { capText = ''; draw(); }, ms); draw(); }
+  const hasR1 = typeof PluginMessageHandler !== 'undefined';
+  function voice(text) {
+    if (!CFG.voice) return;
+    if (hasR1) { try { PluginMessageHandler.postMessage(JSON.stringify({ message: text, useLLM: false, wantsR1Response: true })); } catch (e) {} return; }
+    try { const s = window.speechSynthesis; if (!s) return; s.cancel(); const u = new SpeechSynthesisUtterance(text); u.pitch = 1.25; u.rate = 1.05; s.speak(u); } catch (e) {}
+  }
+  function say(text, feel, ms, spoken) { text = noMoney(text); voice(spoken != null ? noMoney(spoken) : text); caption(text, ms || Math.max(2600, text.length * 75)); if (feel) { eye.set(feel); settle(ms || 2600); } }
+  // Bank, Heart and Boss are private: their words show on the screen, but Rabbit's cloud voice hears only the lane name (G6).
+  const QUIET = ['bank', 'heart', 'boss'];
+  const quiet = lane => !CFG.speakAll && QUIET.includes(lane);
+  let settleT = 0; const settle = ms => { clearTimeout(settleT); settleT = setTimeout(() => { if (!listening) eye.set('idle'); }, ms || 2500); };
+  const treatWords = n => n <= 10 ? NUM[n] : String(n);
+
+  // ---------- screens ----------
+  // home, check (morning sleep question), quest:<lane>, debrief, trial, season, ceremony
+  let view = 'home', sel = 0, sleepPick = 3, awake = false, listening = false, ceremony = null;
+  function items() {
+    const list = ['home'].concat(quests().map(x => 'quest:' + x.lane), 'debrief');
+    if (dow(dayKey()) === 0 || (dow(dayKey()) === 1 && hour() < 12)) list.push('trial');
+    list.push('season'); return list;
+  }
+  function go(i) { const L = items(); sel = (i + L.length) % L.length; view = L[sel];
+    const lane = view.startsWith('quest:') ? view.slice(6) : null; eye.bg(lane ? LANES[lane].pal : 'night');
+    if (lane) { const x = quests().find(z => z.lane === lane); caption(''); if (x && !listening) { eye.set('curious'); settle(1400); } }
+    draw(); }
+  const curQuest = () => view.startsWith('quest:') ? quests().find(z => z.lane === view.slice(6)) : null;
+  function nextUndone() { const L = items(), d = day(); const i = L.findIndex(v => v.startsWith('quest:') && !d.done[v.slice(6)]); return i; }
+
+  // ---------- "Yes!" ----------
+  function award(lane, proof, extra) {
+    const k = dayKey(), d = day(k), x = quests(k).find(z => z.lane === lane); if (!x) return;
+    if (isLate() && lane !== 'lights') { say('It’s late. Lights out is the only quest left.', 'sad', 3200); return; }
+    const was = d.done[lane], full = Math.round(x.treats * PROOF[proof]);
+    if (was && PROOF[was.proof] >= PROOF[proof]) { if (extra && extra.words) { was.words = extra.words; log({ kind: 'note', lane, title: x.title, words: extra.words }); save(); }
+      say(extra && extra.words ? 'I heard it. It’s on the card.' : 'Already a yes. Good human.', 'happy', 2200); return; }
+    const pay = full - (was ? was.treats : 0);
+    d.done[lane] = Object.assign({ proof, treats: full, at: Date.now() }, extra || {});
+    S.treats += pay; clicker(); shutAt = performance.now();
+    log({ kind: 'yes', lane, title: x.title, proof, treats: pay, words: extra && extra.words, photo: !!(extra && extra.photo) }, extra && extra.photo);
+    flyTreats(lane, pay);
+    let line = was ? 'I heard it. That’s one and a half. Plus ' + treatWords(pay) + '.' : 'Yes! Good human. ' + treatWords(pay).replace(/^./, c => c.toUpperCase()) + ' treats.';
+    let feel = 'happy';
+    if (lane === 'boss' && !was) { line = 'Yes! The big one. ' + pay + ' treats.'; feel = 'excited'; beat(true); }
+    if (!d.fullPack && FOUR.every(l => laneDone(d, l))) { d.fullPack = true; S.treats += 25; line += ' Full pack! Gracie gets one too.'; feel = 'love'; setTimeout(() => beat(false), lane === 'boss' ? 4200 : 300); log({ kind: 'fullpack', treats: 25 }); }
+    save(); say(line, feel, 3400); draw();
+    setTimeout(checkUnlocks, 3600);
+    const ni = nextUndone(); if (ni > 0) setTimeout(() => { if (view === 'quest:' + lane) { go(ni); } }, 3600);
+  }
+  function checkUnlocks() {
+    const t = titleIdx(), n = unlockedEyes();
+    if (t > S.titleIdx) { S.titleIdx = t; save(); return showCeremony(t); }
+    if (n > S.eyes) { S.eyes = n; const k = looks()[n]; S.look = k; save(); eye.set('awaken'); say('New eye unlocked: ' + lookLabel(k) + '. Swipe down to change eyes.', null, 4200); draw(); }
+  }
+  function showCeremony(t) {
+    ceremony = { t, until: Date.now() + 6500 }; view = 'ceremony'; beat(true); eye.set('awaken');
+    const n = unlockedEyes(); S.eyes = n; S.look = looks()[n] || S.look; save();
+    say('New title: ' + TITLES[t].name + '. I got a new eye for it.', null, 5200); draw();
+    setTimeout(() => { ceremony = null; go(0); }, 6500);
+  }
+
+  // ---------- treats flying into the counter ----------
+  const RING = { body: -135, bank: -45, pack: 45, heart: 135 };
+  function flyTreats(lane, n) {
+    const a = (RING[lane] !== undefined ? RING[lane] : -90) * Math.PI / 180, sx = 120 + 100 * Math.cos(a), sy = 128 + 100 * Math.sin(a);
+    const k = Math.min(10, Math.max(3, Math.round(n / 5)));
+    for (let i = 0; i < k; i++) {
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.innerHTML = bone(0, 0, 1, LANES[lane].color);
+      g.style.transition = 'transform 700ms cubic-bezier(.3,.7,.4,1), opacity 300ms ease 600ms';
+      g.setAttribute('transform', `translate(${sx} ${sy})`); g.style.transform = `translate(${sx}px, ${sy}px)`; flyEl.appendChild(g);
+      setTimeout(() => { g.style.transform = `translate(${214 + Math.random() * 6}px, ${12 + Math.random() * 4}px) scale(.6)`; g.style.opacity = '0'; }, 60 + i * 70);
+      setTimeout(() => g.remove(), 1600 + i * 70);
+    }
+  }
+
+  // ---------- drawing the game over the eye ----------
+  const esc = s => String(s).replace(/[<&>"]/g, c => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;', '"': '&quot;' })[c]);
+  function bone(x, y, s, col) { return `<g transform="translate(${x} ${y}) scale(${s})" fill="${col}"><rect x="-5" y="-1.6" width="10" height="3.2" rx="1.2"/><circle cx="-5.2" cy="-1.8" r="2"/><circle cx="-5.2" cy="1.8" r="2"/><circle cx="5.2" cy="-1.8" r="2"/><circle cx="5.2" cy="1.8" r="2"/></g>`; }
+  function arc(r, a0, a1) { const p = a => [120 + r * Math.cos(a * Math.PI / 180), 128 + r * Math.sin(a * Math.PI / 180)], s = p(a0), e = p(a1);
+    return `M${s[0].toFixed(1)} ${s[1].toFixed(1)}A${r} ${r} 0 0 1 ${e[0].toFixed(1)} ${e[1].toFixed(1)}`; }
+  function wrap(text, n) { const out = []; String(text).split(/\s+/).forEach(w => { const l = out[out.length - 1]; if (l !== undefined && (l + ' ' + w).length <= n) out[out.length - 1] = l + ' ' + w; else out.push(w); }); return out; }
+  const FONT = `font-family="Space Mono, ui-monospace, monospace"`;
+  function draw() {
+    const dark = S.theme === 'dark', ink = dark ? '#f4f4f4' : '#111', mute = dark ? '#9a9a9a' : '#6b6b6b', paper = dark ? '#121214' : '#ffffff';
+    document.body.classList.toggle('dark', dark);
+    if (!awake) { hud.innerHTML = ''; return; }
+    const d = day(), st = streak(); let h = '';
+    // top bar: streak left, treats right, the boss diamond in the middle
+    h += `<g ${FONT} font-size="11" font-weight="700"><text x="9" y="16" fill="${ink}">HEEL ${st}</text>`;
+    h += bone(186, 12, 0.9, LANES.boss.color) + `<text x="231" y="16" text-anchor="end" fill="${ink}">${S.treats}</text></g>`;
+    const bossDone = !!d.done.boss; h += `<path d="M120 7l6 6l-6 6l-6 -6z" fill="${bossDone ? LANES.boss.color : 'none'}" stroke="${LANES.boss.color}" stroke-width="1.6"/>`;
+    const lane = view.startsWith('quest:') ? view.slice(6) : null;
+    // the lane ring round the eye
+    if (['home', 'debrief', 'season', 'trial'].includes(view) || lane) {
+      FOUR.forEach(l => { const a = RING[l], on = laneDone(d, l), here = lane === l;
+        if (here) h += `<path d="${arc(107, a - 38, a + 38)}" stroke="${LANES[l].color}" stroke-opacity=".3" stroke-width="11" fill="none" stroke-linecap="round"/>`;
+        h += `<path d="${arc(107, a - 38, a + 38)}" stroke="${LANES[l].color}" stroke-opacity="${on ? 1 : 0.28}" stroke-width="${on ? 5.5 : 2.5}" fill="none" stroke-linecap="round" ${on ? '' : 'stroke-dasharray="2 4"'}/>`; });
+    }
+    if (view === 'home') {
+      const n = quests().filter(x => d.done[x.lane]).length, tot = quests().length;
+      if (!capText) h += `<text x="120" y="250" ${FONT} font-size="11" font-weight="700" text-anchor="middle" fill="${mute}">${esc((TIERS[d.tier || 'steady'].word).toUpperCase())} · ${n}/${tot}${d.ring ? ' · RING' : ''}</text>`;
+    }
+    if (lane) {
+      const x = quests().find(z => z.lane === lane), done = d.done[lane], c = LANES[lane].color, lines = wrap(noMoney(x.title), 20).slice(0, 2);
+      h += `<g><rect x="12" y="158" width="216" height="80" rx="12" fill="${paper}" fill-opacity=".94" stroke="${c}" stroke-width="2"/><rect x="12" y="158" width="7" height="80" rx="3" fill="${c}"/>`;
+      h += `<text x="27" y="176" ${FONT} font-size="11" font-weight="700" fill="${c}">${LANES[lane].label.toUpperCase()}</text>`;
+      h += `<g>${bone(196, 172, 0.75, c)}<text x="219" y="176" ${FONT} font-size="11" font-weight="700" text-anchor="end" fill="${ink}">${num(done ? done.treats : x.treats, 0, 1e6)}</text></g>`;
+      lines.forEach((l, i) => { h += `<text x="27" y="${196 + i * 17}" ${FONT} font-size="14" font-weight="700" fill="${ink}">${esc(l)}</text>`; });
+      const foot = done ? 'DONE · ' + done.proof.toUpperCase() + ' x' + PROOF[done.proof] + (done.proof === 'said' ? ' · hold to tell me' : '') : 'press = Yes! · hold = tell me';
+      h += `<text x="27" y="231" ${FONT} font-size="9.5" fill="${done ? c : mute}">${esc(foot)}</text>`;
+      if (done) h += `<circle cx="210" cy="216" r="9" fill="${c}"/><path d="M205 216l3.5 3.5l6.5 -7" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round"/>`;
+      h += `</g>`;
+    }
+    if (view === 'check') {
+      h += panel(paper, 150, 92) + `<text x="120" y="172" ${FONT} font-size="13" font-weight="700" text-anchor="middle" fill="${ink}">How did you sleep?</text>`;
+      for (let i = 1; i <= 5; i++) { const cx = 40 + (i - 1) * 40, on = i === sleepPick;
+        h += `<circle cx="${cx}" cy="196" r="${on ? 13 : 10}" fill="${on ? ink : 'none'}" stroke="${ink}" stroke-width="1.5"/><text x="${cx}" y="200" ${FONT} font-size="12" font-weight="700" text-anchor="middle" fill="${on ? paper : ink}">${i}</text>`; }
+      h += `<text x="120" y="226" ${FONT} font-size="10" text-anchor="middle" fill="${mute}">${SLEEP[sleepPick].w} → ${esc(TIERS[SLEEP[sleepPick].t].word.toLowerCase())} · turn, then press</text>`;
+    }
+    if (view === 'debrief') {
+      const qs = quests(), tr = qs.reduce((s, x) => s + (d.done[x.lane] ? d.done[x.lane].treats : 0), 0) + (d.fullPack ? 25 : 0);
+      h += panel(paper, 28, 210) + `<text x="120" y="50" ${FONT} font-size="13" font-weight="700" text-anchor="middle" fill="${ink}">Today</text>`;
+      qs.forEach((x, i) => { const y = 66 + i * 22, dn = d.done[x.lane], c = LANES[x.lane].color;
+        h += `<rect x="24" y="${y}" width="10" height="14" rx="3" fill="${dn ? c : 'none'}" stroke="${c}" stroke-width="1.5"/><text x="42" y="${y + 11}" ${FONT} font-size="10.5" fill="${dn ? ink : mute}">${esc(wrap(x.title, 25)[0])}${wrap(x.title, 25).length > 1 ? '…' : ''}</text>`;
+        if (dn) h += `<text x="216" y="${y + 11}" ${FONT} font-size="10.5" font-weight="700" text-anchor="end" fill="${c}">+${dn.treats}</text>`; });
+      const yb = 66 + qs.length * 22 + 6;
+      h += `<text x="120" y="${yb + 12}" ${FONT} font-size="12" font-weight="700" text-anchor="middle" fill="${ink}">+${tr} treats · streak ${st}</text>`;
+      if (d.fullPack) h += `<text x="120" y="${yb + 28}" ${FONT} font-size="10" text-anchor="middle" fill="${LANES.pack.color}">FULL PACK +25</text>`;
+    }
+    if (view === 'trial') {
+      const sun = dow(dayKey()) === 0 ? dayKey() : lastSunday(), T = trial(sun), L = legs().length, t = titleIdx(), nx = TITLES[t + 1];
+      h += panel(paper, 28, 210) + `<text x="120" y="50" ${FONT} font-size="12" font-weight="700" text-anchor="middle" fill="${mute}">WEEKLY TRIAL</text>`;
+      h += `<text x="120" y="96" ${FONT} font-size="40" font-weight="700" text-anchor="middle" fill="${T.score >= 70 ? LANES.bank.color : ink}">${T.score}</text><text x="120" y="112" ${FONT} font-size="10" text-anchor="middle" fill="${mute}">out of 100 · 70 is a leg</text>`;
+      FOUR.forEach((l, i) => { const y = 128 + i * 18, w = 120 * T.parts[l];
+        h += `<text x="26" y="${y + 9}" ${FONT} font-size="10" fill="${ink}">${LANES[l].label}</text><rect x="74" y="${y}" width="120" height="10" rx="5" fill="none" stroke="${LANES[l].color}" stroke-opacity=".5"/><rect x="74" y="${y}" width="${w.toFixed(1)}" height="10" rx="5" fill="${LANES[l].color}"/><text x="216" y="${y + 9}" ${FONT} font-size="9.5" text-anchor="end" fill="${mute}">${Math.round(LANES[l].weight * T.parts[l])}</text>`; });
+      h += `<text x="120" y="218" ${FONT} font-size="10.5" font-weight="700" text-anchor="middle" fill="${ink}">${L} leg${L === 1 ? '' : 's'} · ${nx ? (nx.legs - L > 0 ? nx.legs - L + ' to ' + nx.name : 'one cash month to ' + nx.name) : 'Fighter!'}</text>`;
+    }
+    if (view === 'season') {
+      const L = legs().length, t = titleIdx(), nx = TITLES[t + 1], rw = (S.rewards || []).find(r => r.at > S.treats);
+      h += panel(paper, 28, 210) + `<text x="120" y="50" ${FONT} font-size="11" font-weight="700" text-anchor="middle" fill="${mute}">${SEASON.name.toUpperCase()} · TO 31 MAR</text>`;
+      h += `<text x="120" y="78" ${FONT} font-size="20" font-weight="700" text-anchor="middle" fill="${ink}">${esc(TITLES[t].name)}</text>`;
+      for (let i = 0; i < 15; i++) { const cx = 36 + i * 12, on = i < L, mark = [2, 5, 8, 11, 14].includes(i);
+        h += `<circle cx="${cx}" cy="100" r="${mark ? 5 : 4}" fill="${on ? LANES.boss.color : 'none'}" stroke="${mark ? ink : mute}" stroke-width="${mark ? 1.4 : 1}"/>`; }
+      h += `<text x="120" y="120" ${FONT} font-size="9.5" text-anchor="middle" fill="${mute}">${L} of 15 legs${nx ? ' · next: ' + esc(nx.name) : ''}</text>`;
+      h += `<text x="120" y="146" ${FONT} font-size="11" text-anchor="middle" fill="${ink}">${S.treats} treats · eyes ${unlockedEyes()}/8</text>`;
+      h += `<text x="120" y="164" ${FONT} font-size="9.5" text-anchor="middle" fill="${mute}">next eye at ${(Math.floor(S.treats / 1000) + 1) * 1000} treats or a new title</text>`;
+      h += `<text x="120" y="190" ${FONT} font-size="10" text-anchor="middle" fill="${ink}">${rw ? 'Real treat at ' + num(rw.at, 0, 1e6) + ': ' + esc(rw.name) : 'Your real treats: tell me the list'}</text>`;
+      if (nx && nx.cash) h += `<text x="120" y="210" ${FONT} font-size="9.5" text-anchor="middle" fill="${mute}">Fighter also needs one cash-positive month${S.cash ? ' ✓' : ''}</text>`;
+      h += `<text x="120" y="230" ${FONT} font-size="9" text-anchor="middle" fill="${mute}">${VERSION}${cardFor(dayKey()).source === 'built-in' ? ' · built-in card' : ' · card from Drive'}</text>`;
+    }
+    if (view === 'ceremony' && ceremony) {
+      h += panel(paper, 150, 86) + `<text x="120" y="170" ${FONT} font-size="10.5" font-weight="700" text-anchor="middle" fill="${LANES.boss.color}">NEW TITLE</text><text x="120" y="198" ${FONT} font-size="20" font-weight="700" text-anchor="middle" fill="${ink}">${esc(TITLES[ceremony.t].name)}</text><text x="120" y="222" ${FONT} font-size="9.5" text-anchor="middle" fill="${mute}">new eye: ${esc(lookLabel(S.look))}</text>`;
+    }
+    if (listening) h += `<g><rect x="70" y="241" width="100" height="18" rx="9" fill="#1673c9"/><text x="120" y="254" ${FONT} font-size="10" font-weight="700" text-anchor="middle" fill="#fff">● listening</text></g>`;
+    if (capText) { const ls = wrap(capText, 30).slice(-2), hh = 12 + ls.length * 12, y0 = 282 - hh - 4;
+      h += `<rect x="6" y="${y0}" width="228" height="${hh}" rx="${hh / 2}" fill="${dark ? '#f4f4f4' : '#111'}"/>` + ls.map((l, i) => `<text x="120" y="${y0 + 15 + i * 12}" ${FONT} font-size="10.5" text-anchor="middle" fill="${dark ? '#111' : '#fff'}">${esc(l)}</text>`).join(''); }
+    if (!DEMO && (S.unsent.length || lastQ)) h += `<text x="231" y="30" ${FONT} font-size="9" text-anchor="end" fill="${mailErr ? '#d33' : mute}">↑${S.unsent.length + lastQ}${mailErr === 'secret' ? ' key?' : ''}</text>`;
+    hud.innerHTML = h;
+  }
+  const panel = (paper, y, hgt) => `<rect x="12" y="${y}" width="216" height="${hgt}" rx="14" fill="${paper}" fill-opacity=".95" stroke="${S.theme === 'dark' ? '#333' : '#ddd'}"/>`;
+  setInterval(() => { if (awake) draw(); }, 30000);
+
+  // ---------- game mail (through Shadow's eye's own script, tagged [Game]); saved first, sent with retries ----------
+  const OB = (() => { let dbp = null, mem = [];
+    const db = () => dbp || (dbp = new Promise((ok, no) => { try { const r = indexedDB.open('pack_outbox', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('q', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); } catch (e) { no(e); } }));
+    const tx = (mode, fn) => db().then(d => new Promise((ok, no) => { const t = d.transaction('q', mode), r = fn(t.objectStore('q')); t.oncomplete = () => ok(r && r.result); t.onerror = () => no(t.error); }));
+    return { put: it => tx('readwrite', s => s.put(it)).catch(() => { mem.push(it); }), del: id => tx('readwrite', s => s.delete(id)).catch(() => {}).then(() => { mem = mem.filter(m => m.id !== id); }),
+             all: () => tx('readonly', s => s.getAll()).catch(() => []).then(a => a.concat(mem).sort((x, y) => x.id - y.id)) }; })();
+  let lastQ = 0, flushing = false, retryT = 0, backoff = 15000, mailT = 0; const photos = [];
+  function log(ev, photo) {
+    ev.day = dayKey(); ev.at = NOW().toISOString(); S.unsent.push(ev); if (photo) photos.push(photo); save();
+    clearTimeout(mailT); mailT = setTimeout(packMail, ev.words || photo ? 4000 : 180000);   // voice and photo proof go soon; presses are batched
+  }
+  function line(e) {
+    const L = e.lane ? LANES[e.lane].label : '';
+    if (e.kind === 'yes') return `#pl ${e.day} ${e.lane} ${e.proof} +${e.treats} | ${L}: ${e.title}${e.words ? ' | said: "' + e.words + '"' : ''}${e.photo ? ' | photo' : ''}`;
+    if (e.kind === 'note') return `#pl ${e.day} ${e.lane || 'note'} note | ${L ? L + ': ' : ''}${e.title || ''}${e.words ? ' | said: "' + e.words + '"' : ''}`;
+    if (e.kind === 'fullpack') return `#pl ${e.day} fullpack +25`;
+    if (e.kind === 'check') return `#pl ${e.day} sleep ${e.sleep} tier ${e.tier}`;
+    if (e.kind === 'trial') return `#pl ${e.day} trial ${e.score}${e.leg ? ' leg' : ''}`;
+    return `#pl ${e.day} ${e.kind}`;
+  }
+  const MAIL_HEAD = '[Game] Pack Leader log (private, game mail only)';   // 8 words: the whole subject after "Shadow's eye: "
+  function packMail() {
+    clearTimeout(mailT); if (!S.unsent.length) return;
+    const evs = S.unsent.splice(0), yes = evs.filter(e => e.kind === 'yes'), tr = evs.reduce((s, e) => s + (e.treats || 0), 0);
+    // The live eye script builds the subject from the first 8 words, so the log always opens with exactly these 8 words and
+    // the subject never carries anything personal. Other jobs skip any mail with [Game] in the subject or #pl lines (audit H1).
+    const words = `${MAIL_HEAD}\n\n${yes.length} quest${yes.length === 1 ? '' : 's'} · +${tr} treats\n` + evs.map(line).join('\n') + `\n\nPack Leader ${VERSION} · total ${S.treats} treats · streak ${streak()} · ${legs().length} legs`;
+    const ph = photos.splice(0, 6);
+    const payload = { id: 'pl-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), secret: CFG.secret, transcript: words, photo: ph[0] || '', photos: ph.length > 1 ? ph : undefined, at: NOW().toISOString(), device: 'r1', app: 'pack', game: { v: 1, events: evs, treats: S.treats } };
+    save(); if (DEMO || !CFG.mail) return;                                             // preview: nothing is sent anywhere
+    OB.put({ id: Date.now() + Math.random(), payload }).then(() => { lastQ++; flush(); });   // flush() re-runs if an upload is under way
+  }
+  let again = false, mailErr = '';
+  function flush() {
+    if (!CFG.mail) return; if (flushing) { again = true; return; } flushing = true; again = false; clearTimeout(retryT);
+    OB.all().then(async items => { lastQ = items.length; draw();
+      for (const it of items) {
+        try {
+          const r = await fetch(CFG.mail, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(it.payload) });
+          const j = await r.json().catch(() => null);
+          if (!j || j.ok !== true) { mailErr = j && j.error === 'secret' ? 'secret' : 'refused'; throw new Error(mailErr); }   // kept: the script did not take it
+          await OB.del(it.id); lastQ = Math.max(0, lastQ - 1); backoff = 15000; mailErr = '';
+        } catch (e) { retryT = setTimeout(flush, backoff); backoff = Math.min(backoff * 2, 300000); again = false; break; }
+      }
+      draw(); }).finally(() => { flushing = false; if (again) flush(); });
+  }
+  addEventListener('online', flush); document.addEventListener('visibilitychange', () => { if (document.hidden) packMail(); else flush(); });
+
+  // ---------- talk (latched hold, like Shadow's eye v4.1+) ----------
+  let sttT = 0, bRec = null, bGot = '', listenFor = null;
+  function listenStart() {
+    if (listening) return; listening = true; listenFor = view; (DEMO ? Promise.resolve(false) : senses.mic(true)).then(() => { if (listening) eye.set('listening'); }); eye.set('listening');
+    if (typeof CreationVoiceHandler !== 'undefined') { try { CreationVoiceHandler.postMessage('start'); } catch (e) {} }
+    else { const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (SR) { try { bRec = new SR(); bRec.lang = 'en-US'; bGot = '';
+      bRec.onresult = e => { bGot = Array.from(e.results).map(r => r[0].transcript).join(' '); }; bRec.onend = () => { if (!listening && sttT) heard(bGot.trim()); }; bRec.start(); } catch (e) { bRec = null; } } }
+    clearTimeout(listenStart.max); listenStart.max = setTimeout(listenStop, 45000); draw();
+  }
+  function listenStop() {
+    if (!listening) return; listening = false; clearTimeout(listenStart.max); senses.mic(false); eye.set('thinking'); draw();
+    if (typeof CreationVoiceHandler !== 'undefined') { try { CreationVoiceHandler.postMessage('stop'); } catch (e) {} }
+    else if (bRec) { try { bRec.stop(); } catch (e) {} }
+    clearTimeout(sttT); sttT = setTimeout(() => heard(DEMO || !bRec ? (DEMO ? '(voice note in the preview)' : '') : bGot.trim()), DEMO ? 900 : 7000);
+  }
+  window.onPluginMessage = d => { if (d && d.type === 'sttEnded') heard(String(d.transcript || '').trim()); };
+  function heard(text) {
+    if (!sttT) return; clearTimeout(sttT); sttT = 0; bRec = null;
+    if (!text) { say('I didn’t catch that.', 'sad', 2400); return; }
+    const lane = listenFor && listenFor.startsWith('quest:') ? listenFor.slice(6) : null;
+    if (lane) return award(lane, 'shown', { words: text.slice(0, 600) });
+    log({ kind: 'note', words: text.slice(0, 600) }); say('Got it. I’ll tell the pack tonight.', 'happy', 2600);
+  }
+
+  // ---------- photo proof (tap) ----------
+  let busy = false;
+  function photoProof() {
+    const x = curQuest(); if (!x || busy) return; busy = true;
+    if (DEMO) { shutAt = performance.now(); eye.set('snap'); flashFx(); setTimeout(() => { busy = false; award(x.lane, 'shown', { photo: '' }); }, 900); return; }
+    senses.camera(true).then(ok => { if (!ok) throw new Error('camera');
+      return new Promise(r => setTimeout(r, 700)).then(() => new Promise(res => { senses._onPhoto = b => res(b); shutAt = performance.now(); flashFx(); senses.snap(); setTimeout(() => res(null), 6000); })); })
+      .then(b => { if (!b) throw new Error('no photo'); return toJpeg(b); })
+      .then(jpg => { busy = false; award(x.lane, 'shown', { photo: jpg }); })
+      .catch(() => { busy = false; say('My camera didn’t open.', 'worried', 2600); })
+      .finally(() => { senses._onPhoto = null; senses.camera(false); });
+  }
+  function toJpeg(b) { return new Promise((ok, no) => { const img = new Image(), u = URL.createObjectURL(b);
+    img.onload = () => { const s = Math.min(1, 1024 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', 0.8)); }; img.onerror = no; img.src = u; }); }
+  function flashFx() { const f = document.getElementById('flash'); f.style.transition = 'none'; f.style.opacity = '0.55'; requestAnimationFrame(() => { f.style.transition = 'opacity 380ms ease-out'; f.style.opacity = '0'; }); }
+
+  // ---------- buttons ----------
+  function press() {
+    if (!awake) return; if (listening) return listenStop();
+    if (view === 'check') { const d = day(); d.sleep = sleepPick; d.tier = SLEEP[sleepPick].t; log({ kind: 'check', sleep: sleepPick, tier: d.tier }); save(); clicker();
+      say(TIERS[d.tier].word + '. ' + cap(NUM[quests().length]) + ' on the card. ' + (d.tier === 'rest' ? 'Rest counts today.' : 'Body first: ' + TIERS[d.tier].body.toLowerCase() + '.'), 'brave', 4200);
+      view = 'home'; sel = 0; setTimeout(() => go(1), 4300); draw(); return; }
+    const x = curQuest(); if (x) return award(x.lane, 'said');
+    if (view === 'home') { const i = nextUndone(); if (i > 0) { const y = quests().find(z => 'quest:' + z.lane === items()[i]); go(i); const full = y.say || (LANES[y.lane].label + ': ' + y.title + '. ' + cap(treatWords(y.treats)) + ' treats.'); say(full, null, 3200, quiet(y.lane) ? LANES[y.lane].label + ' quest. ' + cap(treatWords(y.treats)) + ' treats.' : null); } else say('Card’s clear. Good human.', 'love', 2600); return; }
+    if (view === 'debrief') return debriefLine();
+    if (view === 'trial') return trialLine();
+    if (view === 'season') { const t = titleIdx(); return say(TITLES[t].name + '. ' + legs().length + ' legs, ' + S.treats + ' treats.', 'happy', 3200); }
+  }
+  const cap = s => String(s).replace(/^./, c => c.toUpperCase());
+  function debriefLine() { const d = day(), qs = quests(), n = qs.filter(x => d.done[x.lane]).length, left = qs.filter(x => !d.done[x.lane] && x.lane !== 'lights');
+    say(`${cap(NUM[n] || n)} of ${NUM[qs.length]}. Streak is ${streak()}.` + (left.length ? ` ${LANES[left[0].lane].label} rolls to tomorrow.` : ' Full card!'), n >= qs.length - 1 ? 'happy' : 'calm', 3800); }
+  function trialLine() { const sun = dow(dayKey()) === 0 ? dayKey() : lastSunday(), T = trial(sun), L = legs().length, nx = TITLES[titleIdx() + 1];
+    const s = `Trial day. ${T.score} out of 100. ` + (T.score >= 70 ? 'That’s a leg. ' : 'Seventy makes a leg. ') + (nx ? (nx.legs - L > 0 ? `${cap(NUM[nx.legs - L] || nx.legs - L)} more to ${nx.name}.` : '') : '');
+    say(s, T.score >= 70 ? 'excited' : 'brave', 4600);
+    if (!S.said['trial' + sun] && (dow(dayKey()) !== 0 || hour() >= 18)) { S.said['trial' + sun] = 1; log({ kind: 'trial', score: T.score, leg: T.score >= 70 }); save(); setTimeout(checkUnlocks, 4800); } }
+  let lastLong = 0, pt = null;
+  addEventListener('sideClick', () => { if (Date.now() - lastLong < 800) return; press(); });
+  addEventListener('longPressStart', () => { if (!awake) return; lastLong = Date.now(); if (listening) listenStop(); else listenStart(); });
+  addEventListener('longPressEnd', () => { lastLong = Date.now(); });
+  function wheel(dir) { if (!awake || listening || view === 'ceremony') return; if (view === 'check') { sleepPick = Math.max(1, Math.min(5, sleepPick + dir)); clicker(); return draw(); } go(sel + dir); }
+  addEventListener('scrollUp', () => wheel(-1)); addEventListener('scrollDown', () => wheel(1));
+  function toggleDark() { S.theme = S.theme === 'dark' ? 'light' : 'dark'; eye.mode(S.theme); save(); draw(); }
+  function nextLook() { const L = looks(); if (L.length < 2) return say('More eyes unlock with titles and treats.', 'shy', 2600); S.look = L[(L.indexOf(S.look) + 1) % L.length]; save(); caption(lookLabel(S.look), 1500); }
+  stage.addEventListener('pointerdown', e => { pt = { x: e.clientX, y: e.clientY }; });
+  stage.addEventListener('pointerup', e => { if (!pt || !awake) { pt = null; return; } const dx = e.clientX - pt.x, dy = e.clientY - pt.y, k = stage.clientWidth / 240; pt = null;
+    if (Math.abs(dx) > 40 * k && Math.abs(dx) > Math.abs(dy)) wheel(dx < 0 ? 1 : -1);
+    else if (dy < -40 * k && Math.abs(dy) > Math.abs(dx)) toggleDark();
+    else if (dy > 40 * k && Math.abs(dy) > Math.abs(dx)) nextLook();
+    else if (Math.abs(dx) < 12 * k && Math.abs(dy) < 12 * k && Date.now() - wokeAt > 1500) { if (curQuest()) photoProof(); else if (view === 'check') press(); } });
+  addEventListener('keydown', e => { if (e.repeat || e.target.tagName === 'BUTTON') return;
+    if (e.key === 'Enter') dispatchEvent(new Event('sideClick')); else if (e.code === 'Space') { e.preventDefault(); dispatchEvent(new Event('longPressStart')); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') dispatchEvent(new Event('scrollDown')); else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') dispatchEvent(new Event('scrollUp'));
+    else if (e.key === 'd') toggleDark(); else if (e.key === 'l') nextLook(); else if (e.key === 'p') { if (awake) photoProof(); } });
+  addEventListener('keyup', e => { if (e.code === 'Space') dispatchEvent(new Event('longPressEnd')); });
+
+  // ---------- preview buttons and demo clock ----------
+  document.querySelectorAll('#pad button').forEach(b => b.addEventListener('click', () => { const ev = b.dataset.ev;
+    if (['scrollUp', 'scrollDown', 'sideClick'].includes(ev)) { if (!awake && ev === 'sideClick') return wake(); return dispatchEvent(new Event(ev)); }
+    if (ev === 'hold') { if (!awake) return wake(); dispatchEvent(new Event('longPressStart')); b.classList.toggle('hold', listening); return; }
+    if (ev === 'tap') return awake ? (curQuest() ? photoProof() : say('Tap on a quest card to show me a photo.', null, 2600)) : wake();
+    if (ev === 'dark') return toggleDark(); if (ev === 'look') return nextLook();
+    if (ev === 'nextday' && DEMO) { const a = dayKey(); demoOffset += 864e5; fillDemo(a); startDay(); }
+    if (ev === 'sunday' && DEMO) { const n = NOW(); let add = (7 - n.getDay()) % 7; const t = new Date(n.getTime() + add * 864e5); t.setHours(19, 0, 0, 0); const a = dayKey(); demoOffset += t - n; fillDemo(a); startDay(); }
+    if (ev === 'reset' && DEMO) { demoOffset = window.PACK_DEMO ? demoMorning() : 0; S = fresh(); seedDemo(); startDay(); } }));
+
+  // ---------- wake and the start of a day ----------
+  let woke = false, wokeAt = 0, dayShown = '';
+  function wake() {
+    if (woke) return; woke = true; wokeAt = Date.now(); const w = document.getElementById('wake'); if (w) w.remove();
+    const first = !LS.get('pack_awoke'); LS.set('pack_awoke', '1'); eye.set(first || DEMO ? 'awaken' : 'waking');
+    setTimeout(() => { awake = true; senses.ready = false; startDay(); }, first || DEMO ? 6500 : 2700);
+  }
+  ['pointerdown', 'keydown', 'sideClick', 'longPressStart'].forEach(n => addEventListener(n, wake, { once: true }));
+  let pendingSay = [];
+  let cardAt = 0;
+  function refreshCard() {
+    if (DEMO || !okUrl(CFG.card) || (S.cards[dayKey()] && Date.now() - cardAt < 3 * 3600e3) || Date.now() - cardAt < 60e3) return;
+    cardAt = Date.now(); fetchCard(dayKey()).then(c => { const said = c ? applyCard(c) : []; if (said.length) { if (awake) say(said.join(' '), 'excited', 4200); else pendingSay = pendingSay.concat(said); } if (awake) draw(); });
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshCard(); });
+  function startDay() {
+    refreshCard();
+    const k = dayKey(), d = day(k); caption(''); eye.mode(S.theme);
+    if (pendingSay.length) { const s = pendingSay.splice(0).join(' '); setTimeout(() => say(s, 'excited', 4200), 200); }
+    if (!d.tier && !isLate() && hour() < 13) { view = 'check'; sleepPick = 3; draw();
+      return setTimeout(() => say(d.ring ? '' : 'Morning! How did you sleep? Turn me, then press.', 'curious', 3600), pendingSay.length ? 4400 : 300); }
+    if (!d.tier) d.tier = isLate() ? 'rest' : 'steady';
+    if (d.ring && dayShown !== k) { dayShown = k; view = 'home'; sel = 0; draw();
+      return say(`Morning, pack leader. The ring says ${TIERS[d.tier].word.toLowerCase()}. ${cap(NUM[quests().length])} on the card.`, 'brave', 4600); }
+    const sunday = dow(k) === 0 && hour() >= 18 && !S.said['trial' + k];
+    if (sunday) { sel = items().indexOf('trial'); view = 'trial'; draw(); return trialLine(); }
+    if (hour() >= 20 && !S.said['debrief' + k]) { S.said['debrief' + k] = 1; save(); sel = items().indexOf('debrief'); view = 'debrief'; draw(); return debriefLine(); }
+    if (isLate()) { view = 'home'; sel = 0; draw(); return say('It’s late. Lights out is the only quest left.', 'calm', 3400); }
+    view = 'home'; sel = 0; draw();
+    const n = quests().filter(x => d.done[x.lane]).length, nx = quests().find(x => !d.done[x.lane]);
+    say(n ? `${cap(NUM[n])} done. ${nx ? 'Next: ' + LANES[nx.lane].label + '.' : 'Card’s clear!'}` : `${cap(NUM[quests().length])} on the card. Press for the first one.`, 'happy', 3000);
+    draw();
+  }
+
+  // ---------- demo history (preview only): a week and a half played, so trials, legs and titles show ----------
+  function seedDemo() {
+    if (!DEMO) return; const today = dayKey(); const P = window.PACK_DEMO || {};
+    const pattern = P.history || [[1, 1, 1, 1, 0], [1, 0, 1, 0, 0], [1, 1, 1, 1, 1], [1, 1, 0, 1, 0], [0, 1, 1, 0, 0], [1, 1, 1, 1, 0], [1, 1, 1, 0, 1], [1, 1, 1, 1, 0], [1, 0, 1, 1, 0], [1, 1, 0, 1, 1], [1, 1, 1, 1, 0], [1, 1, 1, 0, 0], [1, 0, 1, 1, 0], [1, 1, 1, 1, 0], [1, 1, 1, 1, 1], [1, 1, 0, 1, 0], [1, 1, 1, 1, 0], [1, 0, 1, 1, 0], [1, 1, 1, 1, 0], [1, 1, 1, 1, 1], [1, 1, 1, 0, 0]];
+    const lanes = ['body', 'pack', 'bank', 'heart', 'boss'];
+    while (pattern.length < 35) pattern.unshift(pattern[(pattern.length * 3) % 21]);
+    pattern.forEach((row, i) => { const k = addDays(today, -(pattern.length - i)); const d = S.days[k] = { done: {}, tier: ['steady', 'hard', 'easy', 'steady', 'rest'][i % 5], sleep: 3 };
+      row.forEach((on, j) => { if (!on) return; const l = lanes[j], pr = (i + j) % 4 === 0 ? 'shown' : (i + j) % 7 === 0 ? 'seen' : 'said', t = Math.round(LANES[l].base * PROOF[pr]); d.done[l] = { proof: pr, treats: t, at: 0 }; S.treats += t; });
+      if (FOUR.every(l => laneDone(d, l))) { d.fullPack = true; S.treats += 25; } });
+    S.titleIdx = titleIdx(); S.eyes = unlockedEyes(); S.look = looks()[S.eyes] || 'glass';
+    if (P.card) S.cards[today] = Object.assign({}, P.card, { day: today, source: 'demo' });
+    if (P.rewards) S.rewards = P.rewards;
+  }
+
+  function fillDemo(from) {                    // demo clock jumped: the days in between are played the way the seeded weeks were
+    const lanes = ['body', 'pack', 'bank', 'heart', 'boss'], today = dayKey();
+    for (let k = addDays(from, 1), i = 0; k < today; k = addDays(k, 1), i++) { const d = S.days[k] = S.days[k] || { done: {}, tier: 'steady', sleep: 3 };
+      lanes.forEach((l, j) => { if (d.done[l] || (j === 4 && i % 2)) return; const t = LANES[l].base; d.done[l] = { proof: 'said', treats: t, at: 0 }; S.treats += t; });
+      if (!d.fullPack && FOUR.every(l => laneDone(d, l))) { d.fullPack = true; S.treats += 25; } }
+  }
+
+  // ---------- boot ----------
+  function boot() {
+    const raw = DEMO ? null : LS.get(STATE_KEY);
+    const valid = o => o && typeof o === 'object' && o.days && typeof o.days === 'object' && isFinite(o.treats) && o.treats >= 0;
+    const parse = r => { try { const o = r && JSON.parse(r); return valid(o) ? Object.assign(fresh(), o) : null; } catch (e) { return null; } };
+    const go2 = r => { S = parse(r) || parse(LS.get(STATE_KEY + '_bak')) || fresh(); if (!Array.isArray(S.unsent)) S.unsent = [];
+      if (!DEMO && dayKey() >= SEASON.start && S.season !== SEASON.name) {                   // Season 1 starts clean: test days don't count
+        Object.keys(S.days).forEach(k => { if (k < SEASON.start) delete S.days[k]; });
+        S.treats = Object.values(S.days).reduce((t, d) => t + Object.values(d.done || {}).reduce((a, x) => a + (num(x && x.treats, 0, 1e4) || 0), 0) + (d.fullPack ? 25 : 0), 0);
+        S.trials = {}; S.titleIdx = 0; S.eyes = 0; S.look = 'glass'; S.season = SEASON.name; save(); }
+      if (DEMO) seedDemo();
+      eye.mode(S.theme); document.body.classList.toggle('dark', S.theme === 'dark');
+      refreshCard(); flush(); draw(); };
+    if (raw) go2(raw); else recallCS(STATE_KEY).then(go2);
+  }
+  boot();
+  window.packLeader = { get state() { return S; }, quests, trial, legs, streak, titleIdx, award, applyCard, go, get view() { return view; }, version: VERSION };
+})();
+
+</script>
+</body></html>
