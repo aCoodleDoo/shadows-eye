@@ -8,14 +8,14 @@
  html,body{background:#fff}
  #eye{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
  #eye svg{width:100vw;height:100vh;max-width:calc(100vh*240/282)}
- #wake{position:fixed;inset:0;display:flex;align-items:flex-end;justify-content:center;padding-bottom:14px;font:12px 'Space Mono',ui-monospace,monospace;color:#fff;opacity:.75}
+ #wake{position:fixed;inset:0;display:flex;align-items:flex-start;justify-content:center;padding-top:9px;box-sizing:border-box;font:12px 'Space Mono',ui-monospace,monospace;color:#fff;opacity:.75}
  #fx{position:fixed;inset:0;pointer-events:none}
  #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none}
  #thumb{position:fixed;left:50%;top:45%;width:150px;height:auto;transform:translate(-50%,-50%) rotate(-4deg) scale(1);border:4px solid #fff;border-bottom-width:14px;box-shadow:0 6px 18px rgba(0,0,0,.5);opacity:0;pointer-events:none;border-radius:2px}
- #queue{position:fixed;right:8px;top:8px;font:bold 11px 'Space Mono',ui-monospace,monospace;color:#888;opacity:0;pointer-events:none}
+ #queue{position:fixed;right:10px;bottom:40px;font:bold 11px 'Space Mono',ui-monospace,monospace;color:#888;opacity:0;pointer-events:none}
  html.inv #modechip{filter:invert(1)}
- #modechip{position:fixed;left:8px;top:8px;padding:2px 7px;border-radius:9px;font:bold 10px 'Space Mono',ui-monospace,monospace;color:#fff;opacity:0;pointer-events:none;transition:opacity 300ms}
- #badge{position:fixed;left:50%;top:14px;transform:translateX(-50%);padding:4px 10px;border-radius:12px;background:#fff;color:#111;font:bold 12px 'Space Mono',ui-monospace,monospace;opacity:0;pointer-events:none;white-space:nowrap}
+ #modechip{position:fixed;left:8px;bottom:8px;padding:2px 7px;border-radius:9px;font:bold 10px 'Space Mono',ui-monospace,monospace;color:#fff;opacity:0;pointer-events:none;transition:opacity 300ms}
+ #badge{position:fixed;left:50%;bottom:36px;z-index:45;transform:translateX(-50%);padding:4px 10px;border-radius:12px;background:#fff;color:#111;font:bold 12px 'Space Mono',ui-monospace,monospace;opacity:0;pointer-events:none;white-space:nowrap}
 </style></head>
 <body>
 <div id="eye" aria-live="polite"></div>
@@ -398,7 +398,6 @@
       `<g fill="none" stroke-linecap="round" stroke-linejoin="round">` +
       `<path d="${fout[0]}" stroke="${inks[0]}" stroke-width="0.85"/><path d="${fout[1]}" stroke="${mix(inks[0], E.white, 0.25)}" stroke-width="0.7"/>` +
       `<path d="${fin[0]}" stroke="${inks[1]}" stroke-width="0.85"/><path d="${fin[1]}" stroke="${mix(inks[1], E.white, 0.25)}" stroke-width="0.7"/>` +
-      `<path d="${crypts}" stroke="${inks[2]}" stroke-width="0.8" fill="${mix(inks[0], E.white, 0.55)}"/>` +
       `<path d="${furrows}" stroke="${inks[2]}" stroke-width="0.8" opacity="0.8"/>` +
       `<path d="${circ(0, collR, 0, 2 * Math.PI, 160)}" stroke="${inks[2]}" stroke-width="1.3"/>` +
       `<path d="${ruff}" stroke="${inks[2]}" stroke-width="1"/>` +
@@ -423,8 +422,7 @@
              const Q = Object.assign({}, P, { sx: (P.sx || 1) * PUPK, sy: (P.sy || 1) * PUPK, pattern: (P.pattern === undefined ? 1 : P.pattern) * fade });
              inner = iris(Q, cx, cy, rw, E, inks, dark) +
                (!bars || P.wave < 1 ? `<g opacity="${f2(fade)}"><path d="${pupilPath(Q, cx, cy, rw)}" fill="${E.pupil}"/>` + shutter(Q, ballProj(Q, cx, cy, rw), E, 1) +
-                 `<ellipse cx="${f2(cx - rw * 0.3)}" cy="${f2(cy - rw * 0.34)}" rx="${f2(rw * 0.11)}" ry="${f2(rw * 0.065)}" transform="rotate(-32 ${f2(cx - rw * 0.3)} ${f2(cy - rw * 0.34)})" fill="${E.glint}" opacity="${f2(0.95 * Q.pattern)}"/>` +
-                 `<circle cx="${f2(cx - rw * 0.16)}" cy="${f2(cy - rw * 0.24)}" r="${f2(rw * 0.025)}" fill="${E.glint}" opacity="${f2(0.95 * Q.pattern)}"/></g>` : '') + (bars ? waveform(P, cx, cy, rw) : ''); }
+                 `</g>` : '') + (bars ? waveform(P, cx, cy, rw) : ''); }
     return `<defs><clipPath id="${id}"><circle cx="${f2(cx)}" cy="${f2(cy)}" r="${f2(rw)}"/></clipPath></defs>` +
       `<circle cx="${f2(cx)}" cy="${f2(cy)}" r="${f2(ro)}" fill="${E.rim}"/>` + (P && P.pal && !dark && P.pal.bg !== '#ffffff' ? `<circle cx="${f2(cx)}" cy="${f2(cy)}" r="${f2(ro + 0.8)}" fill="none" stroke="${mix(P.pal.white, P.pal.bg, 0.35)}" stroke-width="1.2"/>` : '') +
       `<g clip-path="url(#${id})"><circle cx="${f2(cx)}" cy="${f2(cy)}" r="${f2(rw)}" fill="${E.shade}"/>${celHatch(cx, cy, rw, E.hatch)}<circle cx="${f2(cx - o * 0.25)}" cy="${f2(cy - o)}" r="${f2(rw)}" fill="${E.white}"/>` + inner + `</g>`;
@@ -534,7 +532,7 @@
         `<g transform="translate(0 ${f2(P.dy)}) rotate(${f2(P.tilt)} ${CX} ${CY})">${ripples(P, CX, CY, Math.max(ro, (opts.voice === 'scope' ? SC_OUT + SC_AMP : LACE_OUT + LACE_AMP * P.level) * k), pal)}${opts.halo ? halo(CX, HY, P.halo, pal) : ''}` +
         (k < 1 ? `<g opacity="${f2(1 - k)}">${eyeBits}</g>` : '') + (opts.voice === 'scope' ? scope : lace)(Object.assign({}, P, { wave: k }), pal, CX, CY) + flashRing(P, pal) + `</g>`;
     }
-    const cap = opts.caption ? `<rect x="10" y="248" width="220" height="26" rx="13" fill="#fff"/><text x="120" y="266" font-family="Space Mono, ui-monospace, monospace" font-size="13" text-anchor="middle" fill="#000">${String(opts.caption).replace(/[<&>]/g, ch => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;' }[ch]))}</text>` : '';
+    const cap = opts.caption ? `<rect x="10" y="28" width="220" height="26" rx="13" fill="#fff"/><text x="120" y="46" font-family="Space Mono, ui-monospace, monospace" font-size="13" text-anchor="middle" fill="#000">${String(opts.caption).replace(/[<&>]/g, ch => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;' }[ch]))}</text>` : '';
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${opts.width || W}" height="${opts.height || H}"><title>Shadow's eye: ${String(P.state).replace(/[<&>]/g, '')}</title><rect width="${W}" height="${H}" fill="${pal.bg}"/>${body}${cap}</svg>`;
   }
 
@@ -1320,7 +1318,7 @@ window.GRACIE_BEATS = {"eye":{"key":"eye","title":"The Eye Wakes Up","zine":"Bab
     ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
     const playing = live && live.playing, card = playing ? beat.cards[live.card] : null;
     ctx.font = '600 10px "Space Mono", ui-monospace, monospace'; ctx.fillStyle = mixc(ink, bg, 0.35);
-    { const tt = playing ? (beat.title + ' · ' + card.title).toUpperCase() : beat.title.toUpperCase(), tx = o.chip ? 148 : CX, tw = o.chip ? 172 : 224;
+    { const tt = playing ? (beat.title + ' · ' + card.title).toUpperCase() : beat.title.toUpperCase(), tx = CX, tw = 224;
       let fs = 10; while (fs > 7 && ctx.measureText(tt).width > tw) { fs -= 0.5; ctx.font = '600 ' + fs + 'px "Space Mono", ui-monospace, monospace'; }
       ctx.fillText(tt, tx, 16, tw); }   // v4.8: shrinks to fit, and sits right of the mode chip
     if (playing && o.hint) { ctx.font = '11px "Space Mono", ui-monospace, monospace'; ctx.fillStyle = ink; ctx.fillText(o.hint, CX, 31); }   // a caption (sent, rec, mode) over the beat
@@ -1331,13 +1329,13 @@ window.GRACIE_BEATS = {"eye":{"key":"eye","title":"The Eye Wakes Up","zine":"Bab
         const parts = ws.map(w => w[1]); let total = ctx.measureText(parts.join(' ')).width; if (total > 224) { fs = Math.max(8, Math.floor(fs * 224 / total)); ctx.font = '600 ' + fs + 'px "Space Mono", ui-monospace, monospace'; total = ctx.measureText(parts.join(' ')).width; }
         let x = CX - total / 2; ctx.textAlign = 'left';
         ws.forEach((w, i) => { const txt = w[1] + (i < ws.length - 1 ? ' ' : ''), wd = ctx.measureText(txt).width, on = w[0] <= live.step, now = live.sylNow === w;
-          ctx.fillStyle = now ? (dark ? INKS_D : INKS)[live.card % INKS.length] : on ? ink : mixc(ink, bg, 0.6); ctx.fillText(txt, x, 262);
-          if (now) { ctx.fillRect(x, 266, ctx.measureText(w[1]).width, 2); } x += wd; });
-      } else { ctx.fillStyle = mixc(ink, bg, 0.55); ctx.font = '11px "Space Mono", ui-monospace, monospace'; ctx.fillText('· · ·', CX, 262); }
+          ctx.fillStyle = now ? (dark ? INKS_D : INKS)[live.card % INKS.length] : on ? ink : mixc(ink, bg, 0.6); ctx.fillText(txt, x, 48);
+          if (now) { ctx.fillRect(x, 52, ctx.measureText(w[1]).width, 2); } x += wd; });
+      } else { ctx.fillStyle = mixc(ink, bg, 0.55); ctx.font = '11px "Space Mono", ui-monospace, monospace'; ctx.fillText('· · ·', CX, 48); }
       // a 16-step strip under the words: one tick per step, the stressed steps tall (helps keep time)
       for (let st = 0; st < 16; st++) { const x = 30 + st * 12, hit = ws.find(w => w[0] === st), h = hit ? (hit[2] ? 7 : 4) : 1.5;
-        ctx.fillStyle = st === live.step ? (dark ? INKS_D : INKS)[live.card % INKS.length] : st < live.step ? ink : mixc(ink, bg, 0.7); ctx.fillRect(x, 279 - h, 6, h); }
-    } else if (o.hint) { ctx.fillStyle = mixc(ink, bg, 0.4); ctx.font = '11px "Space Mono", ui-monospace, monospace'; ctx.fillText(o.hint, CX, 262); }
+        ctx.fillStyle = st === live.step ? (dark ? INKS_D : INKS)[live.card % INKS.length] : st < live.step ? ink : mixc(ink, bg, 0.7); ctx.fillRect(x, 62 - h, 6, h); }
+    } else if (o.hint) { ctx.fillStyle = mixc(ink, bg, 0.4); ctx.font = '11px "Space Mono", ui-monospace, monospace'; ctx.fillText(o.hint, CX, 31); }
   }
 
   // ---------- the plot file: the same strokes on a US Letter landscape sheet, in mm, one layer per pen ----------
@@ -1361,6 +1359,319 @@ window.GRACIE_BEATS = {"eye":{"key":"eye","title":"The Eye Wakes Up","zine":"Bab
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script>
+/* SkyEye (v5.0; renderer by the beats/sky thread): a project's second brain drawn as Shadow's eye, after the Living Sky /
+ * plottable-graph rules: the nucleus (Home) is the pupil; one plane per constellation (Fibonacci normals over a hemisphere);
+ * orbit = links from Home; bigger circle = more links; colour = constellation; the sphere turns once in 45 s.
+ * Pen rules: front notes are rings (sources squares), back notes are dots; near strokes dark, far strokes light.
+ * Reasoning lights it:
+ *   think(true[, text])  pulses leave the pupil along real links; given the question's words, the walk heads out from Home to
+ *                        the notes whose titles match, one note every 230 ms, and the camera turns to face that constellation
+ *                        (its name shows under the eye); the light then spreads to neighbours.
+ *   flare(titles, key)   lights the notes an answer came from, with their way home, names them, and faces their constellation.
+ * API (unchanged from the core's v5.0): SkyEye.add(graph), SkyEye.draw(ctx, brainKey, tSeconds, { pup, shut, flash, label }),
+ *   SkyEye.think(on[, text]), SkyEye.flare(titles, key) -> titles found, SkyEye.has(key), SkyEye.state.
+ * Added: SkyEye.plotSVG(key) -> a US Letter landscape SVG of the sky as it faces now (one Inkscape layer per pen, strokes only).
+ * 240 x 282 space, eye centre (120, 128), R 96. Graph: shadow-sky/1 {brain, name, root, coms:[[id,name,hex]],
+ * nodes:[[title, com, degree, hop, label]], edges:[[a,b]]}. */
+(function (root) {
+  const CX = 120, CY = 128, R = 96, TAU = Math.PI * 2, GA = Math.PI * (3 - Math.sqrt(5));
+  const STOP = new Set("the and for with what that this have from your about into does when where which there their they them then than just like will would could should shadow show tell look looking thing things please hello okay yeah some more much very also here what's whats it's its how why who are was were you can see".split(' '));
+  const words = s => (String(s || '').toLowerCase().match(/[a-z0-9]+/g) || []).filter(w => w.length > 2 && !STOP.has(w));
+  const B = {};                                  // brains by key
+  const st = { think: false, pulses: [], lit: new Map(), flare: [], flareAt: 0, lastPulse: 0, walk: [], walkAt: 0, focus: -1, focusAt: -1e9,
+    cam: { yaw: 0, pitch: -0.32, ready: false, t: 0 }, last: null };
+  function add(g) {
+    const n = g.nodes.length, N = g.coms.length, adj = Array.from({ length: n }, () => []);
+    g.edges.forEach(([a, b]) => { adj[a].push(b); adj[b].push(a); });
+    const normals = g.coms.map((c, i) => { const y = (i + 0.5) / N, r = Math.sqrt(1 - y * y), a = i * GA; return [Math.cos(a) * r, y, Math.sin(a) * r]; });
+    const basis = normals.map(nv => { const h = Math.abs(nv[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+      const u = norm(cross(nv, h)), v = cross(nv, u); return [u, v]; });
+    const maxHop = Math.max(1, ...g.nodes.map(x => x[3]));
+    const byC = {}; g.nodes.forEach((x, i) => { if (i !== g.root) (byC[x[1]] = byC[x[1]] || []).push(i); });
+    const P = new Array(n);
+    Object.keys(byC).forEach(c => {
+      const ids = byC[c].sort((a, b) => g.nodes[a][3] - g.nodes[b][3] || g.nodes[b][2] - g.nodes[a][2] || (g.nodes[a][0] < g.nodes[b][0] ? -1 : 1));
+      const [u, v] = basis[c]; let k1 = 0, k2 = 0; const n1 = ids.filter(i => g.nodes[i][3] <= 1).length, n2 = ids.length - n1;
+      ids.forEach(i => { const h = Math.max(1, g.nodes[i][3]), first = h <= 1, k = first ? k1++ : k2++, m = first ? n1 : n2;
+        const src = g.nodes[i][4] === 'Source', a = (k + 0.5) / Math.max(1, m) * TAU + c * 0.7 + (first ? 0 : 0.35), r = src ? 0.96 : 0.93 * Math.pow(h / maxHop, 0.62);   // sources on the outer orbit
+        P[i] = [r * (Math.cos(a) * u[0] + Math.sin(a) * v[0]), r * (Math.cos(a) * u[1] + Math.sin(a) * v[1]), r * (Math.cos(a) * u[2] + Math.sin(a) * v[2])]; });
+    });
+    P[g.root] = [0, 0, 0];
+    const title = {}; g.nodes.forEach((x, i) => { title[x[0].toLowerCase()] = i; });
+    // the tree out from Home (breadth first): every note's one way home, for the walks and the flare
+    const par = new Int32Array(n).fill(-1), seen = new Uint8Array(n); if (n) { const q = [g.root]; seen[g.root] = 1; for (let h = 0; h < q.length; h++) adj[q[h]].forEach(j => { if (!seen[j]) { seen[j] = 1; par[j] = q[h]; q.push(j); } }); }
+    B[g.brain] = { g, adj, P, title, par, normals, toks: g.nodes.map(x => new Set(words(x[0]))), size: g.nodes.map(x => 0.9 + Math.min(2.6, Math.sqrt(x[2]) * 0.38)) };
+  }
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const norm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+  function rgba(hex, a) { const v = parseInt(hex.slice(1), 16); return `rgba(${v >> 16 & 255},${v >> 8 & 255},${v & 255},${Math.max(0, Math.min(1, a)).toFixed(3)})`; }
+  const ink = hex => { const v = parseInt(hex.slice(1), 16), L = (0.3 * (v >> 16 & 255) + 0.59 * (v >> 8 & 255) + 0.11 * (v & 255)) / 255; return L > 0.8 ? '#8a96a0' : hex; };   // near-white inks need a visible stroke on white
+  const pathHome = (b, i) => { const p = []; for (let k = i; k >= 0 && p.length < 12; k = b.par[k]) p.unshift(k); return p; };
+  function match(b, text, n) {
+    const ws = words(text); if (!ws.length) return [];
+    return b.g.nodes.map((x, i) => { let s = 0; ws.forEach(w => { if (b.toks[i].has(w)) s += 2; else for (const t of b.toks[i]) if (t.length > 3 && (t.startsWith(w) || w.startsWith(t))) { s += 1; break; } }); return [s ? s + x[2] / 200 : 0, i]; })
+      .filter(x => x[0] > 0 && x[1] !== b.g.root).sort((a, c) => c[0] - a[0]).slice(0, n || 4).map(x => x[1]);
+  }
+
+  let cur = null, curKey = '', pendingText = '';
+  function draw(ctx, key, t, o) {
+    const b = B[key] || B._empty; o = o || {}; if (b !== cur) { st.lit.clear(); st.pulses = []; st.walk = []; st.focus = -1; if (cur) st.flare = []; } cur = b; curKey = key;   // a new brain starts dark; a mode whose brain isn't linked yet shows an empty sky
+    const { g, P, adj } = b, now = t * 1000, dt = st.cam.t ? Math.min(100, now - st.cam.t) : 16; st.cam.t = now;
+    if (pendingText) { plan(b, match(b, pendingText, 4), now); pendingText = ''; }
+    // camera: at rest the sphere turns once in 45 s; while reasoning (and a while after) it turns to face the constellation in play
+    let ty = t * TAU / 45, tp = -0.32 + 0.06 * Math.sin(t * 0.21);
+    if (st.focus >= 0 && b.normals[st.focus] && (st.think || now - st.focusAt < 7000)) { const nv = b.normals[st.focus]; ty = -Math.atan2(nv[0], nv[2]); tp = -Math.asin(nv[1]) + 0.25; }
+    const cam = st.cam; if (!cam.ready) { cam.yaw = ty; cam.pitch = tp; cam.ready = true; }
+    const dyaw = ((ty - cam.yaw + Math.PI) % TAU + TAU) % TAU - Math.PI, ke = Math.min(1, dt / 520); cam.yaw += dyaw * ke; cam.pitch += (tp - cam.pitch) * ke;
+    const yaw = cam.yaw, pitch = cam.pitch, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const S = P.map(p => { const x = p[0] * cy + p[2] * sy, z0 = -p[0] * sy + p[2] * cy, y = p[1] * cp - z0 * sp, z = p[1] * sp + z0 * cp;
+      const k = 1 / (1 - 0.18 * z); return [CX + x * R * k, CY - y * R * k, z]; });
+    // reasoning: the planned walk lights one note at a time; pulses leave the pupil and walk real links
+    while (st.walk.length && now >= st.walkAt) { const [i, p] = st.walk.shift(); st.lit.set(i, 1); if (p >= 0) st.lit.set(p, Math.max(st.lit.get(p) || 0, 0.9)); st.lastLit = i; st.lastLitAt = now; st.walkAt += 230; if (st.walkAt < now - 400) st.walkAt = now; }
+    if (st.think && now - st.lastPulse > (st.walk.length ? 420 : 160)) { st.lastPulse = now; const from = st.lit.size && Math.random() < 0.5 ? [...st.lit.keys()][Math.random() * st.lit.size | 0] : g.root; st.pulses.push({ path: walk(b, from, 2 + (Math.random() * 2 | 0)), t0: now }); }
+    st.pulses = st.pulses.filter(p => now - p.t0 < p.path.length * 260 + 200);
+    st.lit.forEach((v, i) => { v *= st.think ? 0.988 : 0.97; if (v < 0.02) st.lit.delete(i); else st.lit.set(i, v); });
+    const fl = st.flare.filter(i => i < S.length), fa = st.flareAt ? Math.max(0, 1 - (now - st.flareAt) / 6000) : 0;
+    st.last = { b, S, fl, fa };
+
+    ctx.save();
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 240, 282); ctx.lineCap = 'round';
+    // the eye's rim and a lattice of points on the outer shell (front crosses, back dots)
+    ctx.lineWidth = 1.1; ctx.strokeStyle = '#111'; ctx.beginPath(); ctx.arc(CX, CY, R + 1.5, 0, TAU); ctx.stroke();
+    for (let la = -60; la <= 60; la += 30) for (let lo = 0; lo < 360; lo += 30) {
+      const a = lo * Math.PI / 180 + yaw, e = la * Math.PI / 180, x = Math.cos(e) * Math.sin(a), y0 = Math.sin(e), z0 = Math.cos(e) * Math.cos(a);
+      const y = y0 * cp - z0 * sp, z = y0 * sp + z0 * cp, X = CX + x * R * 0.98, Y = CY - y * R * 0.98;
+      if (z > 0) { ctx.strokeStyle = 'rgba(17,17,17,0.32)'; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(X - 1.4, Y); ctx.lineTo(X + 1.4, Y); ctx.moveTo(X, Y - 1.4); ctx.lineTo(X, Y + 1.4); ctx.stroke(); }
+      else { ctx.fillStyle = 'rgba(17,17,17,0.12)'; ctx.fillRect(X - 0.5, Y - 0.5, 1, 1); } }
+    // links: from the pupil to the first orbit always (faint); lit and flared links strong
+    const drawLink = (a, c, col, al, w) => { ctx.strokeStyle = rgba(col, al); ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(S[a][0], S[a][1]); ctx.lineTo(S[c][0], S[c][1]); ctx.stroke(); };
+    adj[g.root].forEach(i => { const z = (S[i][2] + 1) / 2; drawLink(g.root, i, '#111111', 0.05 + 0.1 * z, 0.5); });
+    st.lit.forEach((v, i) => (adj[i] || []).forEach(j => { if (st.lit.has(j) && j > i) drawLink(i, j, ink(g.coms[g.nodes[i][1]][2]), 0.15 + 0.6 * Math.min(v, st.lit.get(j)), 0.6 + 0.6 * Math.min(v, st.lit.get(j))); }));
+    fl.forEach(i => { const path = pathHome(b, i); for (let k = 1; k < path.length; k++) drawLink(path[k - 1], path[k], ink(g.coms[g.nodes[i][1]][2]), 0.25 + 0.6 * fa, 1.3); });
+    // pulses in flight
+    st.pulses.forEach(p => { const f = (now - p.t0) / 260, k = Math.min(p.path.length - 2, Math.floor(f)), u = Math.min(1, f - k);
+      if (k < 0 || k + 1 >= p.path.length) return; const a = S[p.path[k]], c = S[p.path[k + 1]], col = ink(g.coms[g.nodes[p.path[k + 1]][1]][2]);
+      ctx.strokeStyle = rgba(col, 0.7); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(a[0] + (c[0] - a[0]) * u, a[1] + (c[1] - a[1]) * u); ctx.stroke();
+      if (u > 0.95) st.lit.set(p.path[k + 1], Math.max(st.lit.get(p.path[k + 1]) || 0, 0.8)); });
+    // notes, far first: front = rings (sources squares), back = dots; lit = filled, with a flare ring as it lights
+    const order = S.map((s, i) => i).filter(i => i !== g.root).sort((a, c) => S[a][2] - S[c][2]);
+    order.forEach(i => { const s = S[i], z = (s[2] + 1) / 2, col = ink(g.coms[g.nodes[i][1]][2]), L = st.lit.get(i) || 0, F = fl.includes(i) ? fa : 0, src = g.nodes[i][4] === 'Source';
+      const r = b.size[i] * (0.8 + 0.35 * z) + 1.6 * L + 2.5 * F;
+      if (s[2] < -0.05 && L < 0.05 && F <= 0) { ctx.fillStyle = rgba(col, 0.35); ctx.beginPath(); ctx.arc(s[0], s[1], 0.8, 0, TAU); ctx.fill(); return; }
+      ctx.lineWidth = 0.7 + 0.5 * z; ctx.strokeStyle = rgba(col, 0.25 + 0.55 * z + 0.3 * L);
+      ctx.beginPath(); src ? ctx.rect(s[0] - r * 0.85, s[1] - r * 0.85, 1.7 * r, 1.7 * r) : ctx.arc(s[0], s[1], r, 0, TAU); ctx.stroke();
+      if (L > 0.05 || F > 0) { ctx.fillStyle = rgba(col, Math.min(0.9, 0.4 * L + 0.8 * F)); ctx.fill(); }
+      if (st.lastLit === i && now >= st.lastLitAt && now - st.lastLitAt < 420) { const k2 = (now - st.lastLitAt) / 420; ctx.strokeStyle = rgba(col, 0.8 * (1 - k2)); ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(s[0], s[1], r + 2 + 8 * k2, 0, TAU); ctx.stroke(); }
+      if (F > 0) { ctx.strokeStyle = rgba(col, 0.6 * F); ctx.beginPath(); ctx.arc(s[0], s[1], r + 3 + 3 * Math.sin(now / 180), 0, TAU); ctx.stroke(); } });
+    // the pupil is the nucleus
+    const pr = R * (o.pup || 0.26) * 0.62; ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(CX, CY, pr, 0, TAU); ctx.fill();
+    if (st.think) { ctx.strokeStyle = 'rgba(17,17,17,0.5)'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(CX, CY, pr + 3 + 2 * Math.sin(now / 160), 0, TAU); ctx.stroke(); }
+    // names of the notes the answer came from
+    if (fa > 0 && fl.length) { ctx.font = "bold 9px 'Space Mono', ui-monospace, monospace"; ctx.textAlign = 'center';
+      fl.slice(0, 2).forEach((i, k) => { const s = S[i], tx = String(g.nodes[i][0]).replace(/^.*? — /, '').slice(0, 26);
+        const y = Math.max(44, Math.min(222, s[1] - 9 - k * 11)), half = ctx.measureText(tx).width / 2,   // keep the name inside the eye's ring
+          room = Math.sqrt(Math.max(0, R * R - (y - 3 - CY) * (y - 3 - CY))) - 5 - half, x = CX + Math.max(-room, Math.min(room, s[0] - CX));
+        ctx.fillStyle = `rgba(17,17,17,${(0.9 * fa).toFixed(3)})`; ctx.fillText(tx, room > 0 ? x : CX, y, 2 * R - 20); }); }
+    // which brain this is; while reasoning, the constellation in play and the note just lit
+    ctx.font = "9px 'Space Mono', ui-monospace, monospace"; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(17,17,17,0.55)';
+    const inPlay = st.focus >= 0 && g.coms[st.focus] && (st.think || now - st.focusAt < 7000) ? g.coms[st.focus][1] : '';
+    ctx.fillText(o.label || (g.name + ' brain' + (inPlay ? ' · ' + inPlay : '')), CX, CY - R + 38, 150);
+    if (st.think && st.lastLit >= 0 && g.nodes[st.lastLit] && now - st.lastLitAt < 2500) { ctx.font = "bold 10px 'Space Mono', ui-monospace, monospace"; ctx.fillStyle = rgba(ink(g.coms[g.nodes[st.lastLit][1]][2]), 0.95);
+      ctx.fillText(String(g.nodes[st.lastLit][0]).replace(/^.*? — /, '').slice(0, 34), CX, CY - R + 50, 160); }
+    // shutter + flash (same as the art eyes)
+    if (o.shut > 0) { ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(CX, CY, (R + 2) * o.shut, 0, TAU); ctx.fill(); }
+    if (o.flash >= 0) { ctx.fillStyle = `rgba(255,255,255,${(0.85 * (1 - o.flash)).toFixed(3)})`; ctx.fillRect(0, 0, 240, 282); }
+    ctx.restore();
+  }
+  function plan(b, targets, now) {               // a walk from Home out to each target, one note every 230 ms
+    const seq = []; targets.forEach(t => pathHome(b, t).forEach((i, j, p) => { if (j) seq.push([i, p[j - 1]]); }));
+    st.walk = seq; st.walkAt = now; if (targets.length) { st.focus = b.g.nodes[targets[0]][1]; st.focusAt = now; }
+  }
+  function walk(b, from, steps) { const out = [from]; let c = from; for (let k = 0; k < steps; k++) { const nb = b.adj[c]; if (!nb.length) break; c = nb[Math.random() * nb.length | 0]; out.push(c); } return out; }
+  function think(on, text) { st.think = !!on; if (on) { st.flare = []; st.flareAt = 0; st.lastLit = -1; if (text) pendingText = String(text); } else { st.walk = []; st.focusAt = (st.cam.t || 0); } }
+  function flare(titles, key) {
+    const b = B[key] || cur; if (!b) return []; const found = [];
+    (titles || []).forEach(t => { const s = String(t || '').toLowerCase().trim(); if (!s) return;
+      let i = b.title[s]; if (i === undefined) { const k = Object.keys(b.title).find(x => x.endsWith(s) || x.includes(s) || s.includes(x.replace(/^.*? — /, ''))); if (k) i = b.title[k]; }
+      if (i !== undefined && !found.includes(i)) found.push(i); });
+    st.flare = found; st.flareAt = found.length ? performance.now() : 0;
+    if (found.length) { st.focus = b.g.nodes[found[0]][1]; st.focusAt = st.cam.t || 0; }
+    return found.map(i => b.g.nodes[i][0]);
+  }
+  // the plot file: the sky as last drawn, on a US Letter landscape sheet in mm, one Inkscape layer per pen, strokes only
+  function plotSVG() {
+    if (!st.last) return ''; const { b, S, fl } = st.last, g = b.g, L = {}, add2 = (k, d) => (L[k] = L[k] || []).push(d);
+    const SW = 279.4, SH = 215.9, k = 170 / (2 * R * 1.1), ox = SW / 2 - CX * k, oy = SH / 2 - CY * k, f = v => (Math.round(v * 100) / 100).toString(), Pm = p => f(ox + p[0] * k) + ' ' + f(oy + p[1] * k);
+    const circ = (x, y, r, n) => { const a = []; for (let i = 0; i <= n; i++) a.push([x + r * Math.cos(i * TAU / n), y + r * Math.sin(i * TAU / n)]); return 'M' + a.map(Pm).join('L'); };
+    add2('rim', circ(CX, CY, R + 1.5, 96));
+    g.coms.length && b.adj[g.root].forEach(i => { if (S[i][2] > -0.05) add2('links', 'M' + Pm(S[g.root]) + 'L' + Pm(S[i])); });
+    st.lit.forEach((v, i) => (b.adj[i] || []).forEach(j => { if (st.lit.has(j) && j > i) add2('lit-' + g.coms[g.nodes[i][1]][0], 'M' + Pm(S[i]) + 'L' + Pm(S[j])); }));
+    fl.forEach(i => { const p = pathHome(b, i); for (let q = 1; q < p.length; q++) add2('lit-' + g.coms[g.nodes[i][1]][0], 'M' + Pm(S[p[q - 1]]) + 'L' + Pm(S[p[q]])); });
+    S.forEach((s, i) => { if (i === g.root) return; const lay = g.coms[g.nodes[i][1]][0], r = b.size[i], lit = st.lit.has(i) || fl.includes(i);
+      if (s[2] < -0.05 && !lit) { add2('far', 'M' + Pm([s[0] - 0.35, s[1]]) + 'L' + Pm([s[0] + 0.35, s[1]])); return; }
+      add2('near-' + lay, g.nodes[i][4] === 'Source' ? 'M' + [[s[0] - r, s[1] - r], [s[0] + r, s[1] - r], [s[0] + r, s[1] + r], [s[0] - r, s[1] + r], [s[0] - r, s[1] - r]].map(Pm).join('L') : circ(s[0], s[1], r, 16));
+      if (lit) add2('near-' + lay, circ(s[0], s[1], r * 0.45, 10)); });
+    for (let i = 0; i < 6; i++) add2('ink', circ(CX, CY, 15 * (1 - i / 6), 40));          // the pupil, filled as concentric hatch
+    const order = ['rim', 'far', 'links'].concat(g.coms.map(c => 'lit-' + c[0]), g.coms.map(c => 'near-' + c[0]), ['ink']);
+    const colOf = n => n === 'far' || n === 'links' ? '#9aa0a6' : n === 'ink' || n === 'rim' ? '#111111' : ink((g.coms.find(c => c[0] === n.split('-')[1]) || ['', '', '#888888'])[2]);
+    const body = order.filter(n => L[n]).map((n, i) => `<g inkscape:groupmode="layer" id="L${i}" inkscape:label="${i + 1} ${n}" stroke="${colOf(n)}">\n<path d="${L[n].join('')}"/>\n</g>`).join('\n');
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="279.4mm" height="215.9mm" viewBox="0 0 279.4 215.9" fill="none" stroke-width="0.3" stroke-linecap="round" stroke-linejoin="round">\n<!-- Shadow's eye · ${g.name} brain · one layer per pen, strokes only -->\n${body}\n</svg>\n`;
+  }
+  add({ brain: '_empty', name: '', root: 0, coms: [['C0', '', '#888888']], nodes: [['Home', 0, 0, 0, '']], edges: [] });
+  root.SkyEye = { add, draw, think, flare, plotSVG, has: k => !!B[k], get state() { return st; } };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+SkyEye.add({"schema":"shadow-sky/1","brain":"r1","name":"Rabbit R1","root":129,"coms":[["C0","Anchors","#EEF2F4"],["H1","The Device","#FF5A1F"],["H2","rabbitOS","#F59E0B"],["H3","The Company","#A855F7"],["H4","The Rivals","#DC2626"],["S1","Shadow","#6366F1"],["S2","The Eye App","#14B8A6"],["P1","The Intake","#0EA5E9"],["P2","The Plotter","#84CC16"],["G1","Gracie's World","#F472B6"],["C1","The Library","#5FB3C9"],["C8","The Reasons","#9CA3AF"],["C9","People and Projects","#A16207"]],"nodes":[["Claude Duet — Chasing Shadow system wiki",10,5,2,"Source"],["Claude Gracie — Shadow profile for the R1",10,7,2,"Source"],["Claude R1 research — Meta Muse Charm and rivals",10,6,2,"Source"],["Claude R1 research — Rabbit R1 hardware brief",10,7,2,"Source"],["Claude R1 research — Rabbit ecosystem and developer access",10,7,2,"Source"],["Claude R1 research — rabbitOS internals brief",10,6,2,"Source"],["Claude R1 — R1 companion project doc",10,31,2,"Source"],["Claude R1 — R1 intake runbook",10,6,2,"Source"],["Claude R1 — Shadow's eye R1 app scope",10,6,2,"Source"],["Claude R1 — Shadow's eye app files",10,6,2,"Source"],["Baby Davina on a friend's R1",6,5,2,"Document"],["Conflicts and corrections",11,12,2,"Record"],["Decision register — R1 project",11,25,1,"Record"],["Dog Harness demo",7,5,2,"Record"],["FS-0 Device access",11,9,2,"Document"],["FS-1 Character core",11,8,2,"Document"],["FS-2 Memory",11,7,2,"Document"],["FS-3 Proactive companion",11,7,2,"Document"],["FS-4 Senses and tasks",11,5,2,"Document"],["FS-5 Benchmark pilot",11,6,2,"Document"],["Gracie feed dry run",9,6,2,"Record"],["Milestone 1 — eye to email",6,9,2,"Record"],["Multi-character engine",6,5,2,"Document"],["Open questions",11,12,1,"Record"],["Plot link contract",8,15,1,"Document"],["Push day — Dec 15",11,12,1,"Record"],["R1 and Claude Code setup (phase 2)",6,7,2,"Document"],["Requirements R-1 to R-17",11,13,2,"Document"],["Round 3 plan",6,7,2,"Document"],["Shadow's eye release history",6,10,2,"Record"],["Solution design",6,5,2,"Document"],["Speak-back plan",6,9,2,"Document"],["Sprint 1 — Dec 14 to 18",11,8,2,"Record"],["Testing gates",11,8,2,"Document"],["Diagram — Phase 1 loop",7,3,2,"View"],["Diagram — R1 to Gracie's world",9,4,2,"View"],["Diagram — Shadow across projects",5,4,2,"View"],["Raw sources — catalogue",10,13,2,"View"],["Roadmap",11,6,2,"View"],["Apps Script hub",6,6,2,"System"],["Art Machines eyes SE01",6,5,2,"System"],["Baby Gracie world model",9,7,2,"System"],["Capture feeds story, never the reverse",9,5,2,"Concept"],["Claude Code",6,8,2,"System"],["Claude projects around the R1",12,12,2,"Entity"],["Companion server",6,8,2,"System"],["Creations SDK hooks",2,6,2,"Concept"],["Creations",2,12,2,"System"],["Dock or battery sleeve",1,6,2,"Concept"],["Drawing OS",7,7,2,"System"],["Eye beats and visualizer",6,5,2,"System"],["Eye states and status API",6,5,2,"Concept"],["Field agents",7,7,2,"System"],["Glass eye engine",6,6,2,"System"],["Good-dog rules",5,7,2,"Concept"],["Handoff stages",7,6,2,"Concept"],["How the R1 vault is kept",11,7,2,"Playbook"],["Magic Recorder",2,7,2,"System"],["Meta Muse Charm",4,10,1,"System"],["Miles",12,10,2,"Entity"],["NextDraw 8511",8,4,2,"Entity"],["One R1 print a day",8,7,2,"Concept"],["OpenClaw gateway",2,7,2,"System"],["Pen colours",8,3,2,"Concept"],["Phase 1 — Recorder to website",7,20,1,"Playbook"],["Phase 1b — R1 to Gracie's world",9,13,1,"Playbook"],["Photo courier",7,10,2,"System"],["Photo moment",6,6,2,"Concept"],["Plot agent",8,6,2,"System"],["Plot hub API",8,5,2,"Concept"],["Plotters",8,5,2,"Entity"],["Privacy field",7,6,2,"Concept"],["Probe G-0b",6,5,2,"Concept"],["Push-to-talk first",4,4,2,"Concept"],["R1 battery limit",1,10,2,"Concept"],["R1 buttons and gestures",1,10,2,"Concept"],["R1 camera and mics",1,11,2,"System"],["R1 intake job",7,11,1,"Playbook"],["R1 unlock and jailbreak",1,8,2,"Concept"],["Rabbit Inc",3,6,2,"Entity"],["Rabbit R1",1,14,1,"System"],["Rabbits table",7,12,2,"System"],["Rival companion devices",4,6,2,"Concept"],["Rules that never bend",11,16,1,"Concept"],["Server options for the eye",6,7,2,"Concept"],["Seven-step process",11,5,2,"Playbook"],["Shadow modes",5,11,2,"Concept"],["Shadow's Wardrobe",5,7,2,"Concept"],["Shadow's eye",6,30,1,"System"],["Shadow's look",5,8,2,"Concept"],["Shadow's voice",5,6,2,"Concept"],["Shadow",5,15,1,"Entity"],["Sid's R1 unit",1,9,2,"Entity"],["Siddarth",12,12,2,"Entity"],["Source transparency",4,5,2,"Concept"],["Vectorizer",8,6,2,"System"],["Website Gallery and five-star gate",7,4,2,"System"],["Weekly story seeds",9,6,2,"Playbook"],["Zines to books to series",9,6,2,"Concept"],["rabbit OS3",2,6,2,"System"],["rabbit agent",2,8,2,"System"],["rabbitOS",2,9,2,"System"],["shadows-eye repo and hosting",6,5,2,"System"],["ADR-R1-002 Run the project from one Claude Doc with the seven-step process",11,5,2,"Decision"],["ADR-R1-003 Approve requirements R-1 to R-17",11,4,2,"Decision"],["ADR-R1-004 Build on stock rabbitOS with a creation face and a Claude brain",11,6,2,"Decision"],["ADR-R1-005 The companion is for one adult, Sid",11,4,2,"Decision"],["ADR-R1-006 One stock R1 now, buy a used spare",11,4,2,"Decision"],["ADR-R1-007 A dock or battery sleeve is acceptable",11,5,2,"Decision"],["ADR-R1-008 Claude via the API runs the brain",11,4,2,"Decision"],["ADR-R1-009 Phase 1 first, and Claude reads Gmail directly",11,5,2,"Decision"],["ADR-R1-010 No Captures table; plug into Rabbits",11,5,2,"Decision"],["ADR-R1-011 Build the eye; no wings or halo; full inversion; no photo preview",11,6,2,"Decision"],["ADR-R1-012 Phase 1b defaults: real moments only through stories",11,5,2,"Decision"],["ADR-R1-013 Two plotters, one R1 print a day",11,4,2,"Decision"],["ADR-R1-014 Push day: full approval, still ask before paying, posting or signing",11,5,2,"Decision"],["C0 — Anchors",0,15,1,"View"],["H1 — The Device",1,11,1,"View"],["H2 — rabbitOS",2,11,1,"View"],["H3 — The Company",3,5,1,"View"],["H4 — The Rivals",4,8,1,"View"],["S1 — Shadow",5,11,1,"View"],["S2 — The Eye App",6,24,1,"View"],["P1 — The Intake",7,15,1,"View"],["P2 — The Plotter",8,14,1,"View"],["G1 — Gracie's World",9,11,1,"View"],["C1 — The Library",10,15,1,"View"],["C8 — The Reasons",11,35,1,"View"],["C9 — People and Projects",12,7,1,"View"],["Home",0,31,0,"View"],["Star Map",0,17,1,"View"],["Overview",0,8,1,"View"],["Synthesis",0,6,1,"View"],["index",0,134,1,"View"],["log",0,3,1,"Record"],["CLAUDE",0,6,1,"Playbook"],["AGENTS",0,1,2,"Playbook"]],"edges":[[0,6],[0,37],[0,44],[0,126],[0,133],[1,37],[1,54],[1,89],[1,90],[1,91],[1,126],[1,133],[2,37],[2,58],[2,82],[2,94],[2,126],[2,133],[3,37],[3,74],[3,76],[3,78],[3,80],[3,126],[3,133],[4,37],[4,46],[4,62],[4,79],[4,99],[4,126],[4,133],[5,37],[5,47],[5,78],[5,101],[5,126],[5,133],[6,10],[6,11],[6,12],[6,13],[6,14],[6,15],[6,16],[6,17],[6,18],[6,19],[6,20],[6,21],[6,22],[6,23],[6,24],[6,25],[6,26],[6,27],[6,28],[6,29],[6,30],[6,31],[6,32],[6,33],[6,37],[6,85],[6,103],[6,126],[6,127],[6,133],[7,37],[7,66],[7,77],[7,81],[7,126],[7,133],[8,37],[8,47],[8,76],[8,88],[8,126],[8,133],[9,24],[9,29],[9,37],[9,88],[9,126],[9,133],[10,22],[10,83],[10,122],[10,133],[11,23],[11,56],[11,75],[11,79],[11,89],[11,92],[11,100],[11,102],[11,127],[11,132],[11,133],[12,23],[12,27],[12,48],[12,49],[12,74],[12,83],[12,93],[12,103],[12,104],[12,105],[12,106],[12,107],[12,108],[12,109],[12,110],[12,111],[12,112],[12,113],[12,114],[12,115],[12,127],[12,129],[12,132],[12,133],[13,32],[13,81],[13,123],[13,133],[14,21],[14,27],[14,32],[14,47],[14,62],[14,72],[14,127],[14,133],[15,27],[15,31],[15,47],[15,88],[15,91],[15,127],[15,133],[16,27],[16,45],[16,87],[16,94],[16,127],[16,133],[17,27],[17,48],[17,54],[17,74],[17,127],[17,133],[18,27],[18,76],[18,127],[18,133],[19,27],[19,58],[19,82],[19,127],[19,133],[20,25],[20,65],[20,97],[20,125],[20,133],[21,29],[21,39],[21,76],[21,88],[21,92],[21,122],[21,133],[22,88],[22,122],[22,133],[23,31],[23,66],[23,84],[23,90],[23,93],[23,127],[23,129],[23,132],[23,133],[24,25],[24,39],[24,51],[24,59],[24,61],[24,64],[24,68],[24,69],[24,83],[24,95],[24,124],[24,129],[24,133],[25,32],[25,50],[25,66],[25,77],[25,83],[25,115],[25,127],[25,129],[25,133],[26,30],[26,43],[26,88],[26,100],[26,122],[26,133],[27,33],[27,93],[27,104],[27,127],[27,133],[28,75],[28,84],[28,86],[28,88],[28,122],[28,133],[29,40],[29,53],[29,67],[29,75],[29,88],[29,122],[29,133],[30,45],[30,122],[30,133],[31,46],[31,84],[31,88],[31,90],[31,122],[31,133],[32,33],[32,64],[32,127],[32,133],[33,72],[33,77],[33,85],[33,127],[33,133],[34,64],[34,123],[34,133],[35,65],[35,98],[35,125],[35,133],[36,44],[36,91],[36,121],[36,133],[37,56],[37,126],[37,133],[38,64],[38,65],[38,88],[38,127],[38,132],[38,133],[39,84],[39,88],[39,122],[39,133],[40,44],[40,88],[40,122],[40,133],[41,42],[41,44],[41,65],[41,86],[41,87],[41,125],[41,133],[42,65],[42,83],[42,125],[42,133],[43,45],[43,54],[43,87],[43,91],[43,100],[43,122],[43,133],[44,49],[44,50],[44,53],[44,83],[44,86],[44,93],[44,128],[44,133],[45,62],[45,84],[45,109],[45,122],[45,133],[46,47],[46,75],[46,118],[46,133],[47,76],[47,88],[47,101],[47,102],[47,105],[47,118],[47,133],[48,74],[48,108],[48,117],[48,133],[49,64],[49,81],[49,96],[49,123],[49,133],[50,88],[50,122],[50,133],[51,69],[51,88],[51,122],[51,133],[52,64],[52,66],[52,81],[52,95],[52,123],[52,124],[52,133],[53,88],[53,89],[53,122],[53,133],[54,83],[54,91],[54,121],[54,133],[55,64],[55,71],[55,81],[55,83],[55,123],[55,133],[56,127],[56,130],[56,133],[56,134],[56,135],[57,64],[57,66],[57,77],[57,81],[57,88],[57,118],[57,133],[58,74],[58,82],[58,93],[58,94],[58,120],[58,129],[58,131],[58,133],[59,60],[59,61],[59,64],[59,65],[59,70],[59,93],[59,124],[59,128],[59,133],[60,70],[60,124],[60,133],[61,83],[61,98],[61,114],[61,124],[61,133],[62,100],[62,101],[62,118],[62,133],[63,95],[63,124],[63,133],[64,66],[64,71],[64,77],[64,81],[64,88],[64,96],[64,110],[64,123],[64,129],[64,131],[64,133],[65,97],[65,98],[65,113],[65,125],[65,129],[65,131],[65,133],[66,77],[66,83],[66,123],[66,133],[67,76],[67,88],[67,112],[67,122],[67,133],[68,69],[68,70],[68,95],[68,124],[68,133],[69,124],[69,133],[70,124],[70,133],[71,83],[71,111],[71,123],[71,133],[72,92],[72,122],[72,133],[73,74],[73,82],[73,120],[73,133],[74,80],[74,108],[74,117],[74,133],[75,80],[75,86],[75,88],[75,92],[75,117],[75,133],[76,78],[76,80],[76,88],[76,117],[76,133],[77,81],[77,110],[77,123],[77,129],[77,133],[78,80],[78,92],[78,105],[78,117],[78,133],[79,80],[79,99],[79,119],[79,133],[80,91],[80,92],[80,93],[80,101],[80,117],[80,129],[80,131],[80,133],[81,86],[81,111],[81,123],[81,133],[82,120],[82,133],[83,93],[83,115],[83,127],[83,129],[83,133],[84,122],[84,133],[85,103],[85,127],[85,133],[86,87],[86,88],[86,91],[86,93],[86,121],[86,133],[87,91],[87,121],[87,133],[88,89],[88,91],[88,102],[88,112],[88,122],[88,129],[88,131],[88,133],[89,91],[89,112],[89,121],[89,133],[90,91],[90,121],[90,133],[91,121],[91,129],[91,131],[91,133],[92,107],[92,117],[92,133],[93,106],[93,128],[93,133],[94,120],[94,133],[95,124],[95,133],[96,123],[96,133],[97,98],[97,113],[97,125],[97,133],[98,125],[98,133],[99,100],[99,101],[99,118],[99,133],[100,101],[100,118],[100,133],[101,105],[101,118],[101,133],[102,122],[102,133],[103,127],[103,133],[104,127],[104,133],[105,127],[105,133],[106,127],[106,133],[107,127],[107,133],[108,127],[108,133],[109,127],[109,133],[110,127],[110,133],[111,127],[111,133],[112,127],[112,133],[113,127],[113,133],[114,127],[114,133],[115,127],[115,133],[116,117],[116,118],[116,119],[116,120],[116,121],[116,122],[116,123],[116,124],[116,125],[116,126],[116,127],[116,128],[116,129],[116,130],[116,133],[117,129],[117,130],[117,133],[118,129],[118,130],[118,133],[119,129],[119,130],[119,133],[120,129],[120,130],[120,133],[121,129],[121,130],[121,133],[122,129],[122,130],[122,133],[123,129],[123,130],[123,133],[124,129],[124,130],[124,133],[125,129],[125,130],[125,133],[126,129],[126,130],[126,133],[127,129],[127,130],[127,133],[128,129],[128,130],[128,133],[129,130],[129,131],[129,132],[129,133],[129,134],[129,135],[130,133],[130,135],[131,133],[132,133],[133,135],[134,135],[135,136]]});
+</script>
+<script>/* ShadowAsks, v5.1 (Wave 3): yes/no cards on the R1 for Claude jobs, the plot yes card, and the Log wheel stop.
+ * Loaded before the app's controller so its window listeners (capture phase) run first and can keep an event from the app.
+ *   ShadowAsks.attach({ say(text), post(body) -> Promise<json>, check() -> Promise<script version, fresh GET>, isAwake(), isFree(), isLog(), tell(text, ms), mood(name), refresh() })
+ *   ShadowAsks.update(helloReply)   asks: [{id, from, what, detail, expires}], plot: {waiting: [{rabbit, title}]}, log: [{t, x}]
+ * Card closed: a pill "1 ask · Social ›" sits bottom right while something waits. Only a tap ON the pill opens the card
+ *   (the tap is kept from the app, so no video starts). Everything else is unchanged.
+ * Card open: tap a choice once (it turns solid: "Yes? tap again"), tap again to send; a confirm lapses after 4 s.
+ *   Wheel = move the focus ring, side button = tap the focused choice, hold = back. Nothing reaches the app while it is open.
+ *   It closes by itself after 90 s untouched. An item leaves the list only when the hub says ok:true.
+ * Log stop on the wheel: shows the hub's 3 newest events. Press = refresh. Hold and tap do nothing there (it never captures). */
+(function () {
+  'use strict';
+  const S = { asks: [], plot: [], log: [], logAt: 0, v: 0, o: null, card: null, pill: null, panel: null, hidden: {} };
+  const CH = {
+    ask: [{ c: 'yes', t: 'Yes', ok: 'Yes, sent.' }, { c: 'no', t: 'No', ok: 'No, sent.' }, { c: 'later', t: 'Later', ok: 'Okay, later.' }],
+    plot: [{ c: 'plot_private', t: 'Plot it, private', short: 'Private', ok: 'Yay! Just for us.' }, { c: 'plot_public', t: 'Plot it, public OK', short: 'Public', ok: "Yay! I'll show everyone." },
+           { c: 'skip', t: 'Not this one', short: 'Skip', ok: 'Okay. Not that one.' }]
+  };
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const akey = a => 'a' + a.id + ':' + (a.file || '');
+  const items = () => S.asks.filter(a => !S.hidden[akey(a)]).map(a => ({ kind: 'ask', key: akey(a), a }))
+    .concat(S.plot.filter(w => !S.hidden['p' + w.rabbit]).map(w => ({ kind: 'plot', key: 'p' + w.rabbit, a: { id: w.rabbit, from: 'Plotter', what: w.title || 'a capture', detail: 'Plot this capture?' } })));
+  const css = `
+#sa-pill{position:fixed;right:6px;bottom:6px;padding:7px 9px;border-radius:15px;background:#fff;color:#111;border:2px solid #111;font:bold 10px 'Space Mono',ui-monospace,monospace;z-index:40;display:none;max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sa-log{position:fixed;inset:0;background:#fff;color:#111;z-index:50;display:none;font-family:'Space Mono',ui-monospace,monospace;padding:8px 12px;box-sizing:border-box}
+#sa-log .top{display:flex;justify-content:space-between;align-items:center;font-size:10px;height:24px}
+/* Sid 16 Dec: "we dont need to see the text for the asks... just start rattling them off": Shadow speaks each ask over the eye;
+   the only thing drawn is a thin row of choices at the bottom (words on top, controls at the bottom) */
+#sa-card{position:fixed;left:0;right:0;bottom:0;z-index:50;display:none;font-family:'Space Mono',ui-monospace,monospace;padding:0 8px 8px;box-sizing:border-box;color:#111}
+#sa-card .msg{margin:0 0 5px;text-align:center;font-size:10px;font-weight:bold}
+#sa-card .chs{display:flex;gap:5px;align-items:stretch}
+#sa-card .back{flex:0 0 30px;border:2px solid #111;border-radius:10px;background:#fff;color:#111;font:bold 13px 'Space Mono',ui-monospace,monospace;padding:0}
+#sa-card .ch{display:block;flex:1;min-width:0;height:40px;padding:0 3px;line-height:1.15;border:2px solid #111;border-radius:10px;background:#fff;color:#111;font:bold 11px 'Space Mono',ui-monospace,monospace}
+#sa-card .ch.armed{background:#111;color:#fff}
+#sa-card .ch.focus,#sa-card .back.focus{outline:2px dashed #111;outline-offset:2px}
+#sa-log h4{margin:4px 0 6px;font-size:13px}
+#sa-log li{font-size:11px;line-height:1.35;margin:0 0 7px;list-style:none}
+#sa-log ul{padding:0;margin:0}
+#sa-log .when{opacity:.6;font-size:9px;display:block}
+#sa-log .foot{font-size:9px;opacity:.6;margin:-2px 0 6px}`;
+  function dom() {
+    if (S.pill) return; const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+    S.pill = document.createElement('div'); S.pill.id = 'sa-pill'; document.body.appendChild(S.pill);
+    S.card = document.createElement('div'); S.card.id = 'sa-card'; document.body.appendChild(S.card);
+    S.panel = document.createElement('div'); S.panel.id = 'sa-log'; document.body.appendChild(S.panel);
+  }
+  const o = () => S.o || {}, awake = () => !!(o().isAwake && o().isAwake()), free = () => !o().isFree || o().isFree(), logOn = () => !!(o().isLog && o().isLog());
+  function pill() {
+    if (!S.pill) return; const it = items(), show = it.length && awake() && free() && !card.open && !logOn();
+    S.pill.style.display = show ? 'block' : 'none';
+    if (show) S.pill.textContent = it.length === 1 ? '1 ask · ' + it[0].a.from + ' ›' : it.length + ' asks ›';
+  }
+  // ---- the card ----
+  const card = { open: false, idx: 0, focus: -1, armed: null, armT: 0, idleT: 0, busy: false };   // armed = {key, i}: a choice on ONE ask (audit E3)
+  function until(iso) { const d = new Date(iso); if (isNaN(d)) return ''; const now = new Date(), same = d.toDateString() === now.toDateString();
+    return 'answer by ' + (same ? 'today ' : d.toLocaleDateString([], { weekday: 'short' }) + ' ') + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ' · no answer = no'; }
+  function draw(msg) {
+    const it = items(); if (!it.length) return closeCard();
+    card.idx = Math.max(0, Math.min(it.length - 1, card.idx)); const x = it[card.idx], chs = CH[x.kind];
+    if (card.armed && card.armed.key !== x.key) { card.armed = null; clearTimeout(card.armT); }   // the ask under the finger changed: disarm
+    const arm = card.armed ? card.armed.i : -1;
+    if (card.said !== x.key) { card.said = x.key; const say = o().say;   // spoken, not shown
+      if (say) say((it.length > 1 ? 'Ask ' + (card.idx + 1) + ' of ' + it.length + '. ' : '') + x.a.from + ' asks: ' + x.a.what + (x.a.detail ? '. ' + x.a.detail : '') + '. ' +
+        (x.kind === 'ask' ? 'Yes, no, or later?' : 'Plot it private, public, or not this one?')); }
+    S.card.innerHTML = (msg ? `<div class="msg">${esc(msg)}</div>` : '') +
+      `<div class="chs"><button class="back${card.focus === chs.length ? ' focus' : ''}" data-i="back" aria-label="back">‹</button>` +
+      chs.map((c, i) => `<button class="ch${arm === i ? ' armed' : ''}${card.focus === i ? ' focus' : ''}" data-i="${i}">${arm === i ? esc(c.short || c.t) + '? again' : esc(c.short || c.t)}</button>`).join('') + '</div>';
+  }
+  function poke() { clearTimeout(card.idleT); card.idleT = setTimeout(closeCard, 90000); }
+  function openCard(i) { if (!items().length || card.open) return; dom(); card.open = true; card.idx = i || 0; card.focus = -1; card.armed = null; card.said = '';
+    S.card.style.display = 'block'; o().mood && o().mood('curious'); draw(); poke(); pill(); }
+  function closeCard() { if (!card.open) return; card.open = false; card.said = ''; clearTimeout(card.idleT); clearTimeout(card.armT); S.card.style.display = 'none'; card.armed = null; card.focus = -1; o().mood && o().mood('idle'); pill(); }
+  function choose(i) {
+    poke(); const it = items(), x = it[card.idx]; if (!x) return closeCard(); const chs = CH[x.kind];
+    if (i === 'back' || i === chs.length) return closeCard();          // back always works, even while a send is out (audit E9)
+    if (card.busy) return;
+    if (!(card.armed && card.armed.key === x.key && card.armed.i === i)) { card.armed = { key: x.key, i }; clearTimeout(card.armT);
+      card.armT = setTimeout(() => { card.armed = null; card.open && draw(); }, 4000); o().say && o().say('Press again for ' + (chs[i].short || chs[i].t).toLowerCase() + '.'); return draw(); }
+    clearTimeout(card.armT); card.armed = null;
+    if (!(S.v >= 5.1)) return draw('Update the script first');          // audit S2: an older script would mail this as a capture
+    card.busy = true; draw('checking…');
+    const c = chs[i], body = x.kind === 'ask' ? { op: 'answer', ask: x.a.id, file: x.a.file || '', choice: c.c } : { action: 'decide', rabbit: x.a.id, choice: c.c };
+    // ship check: the card may have been open since before a rollback, so ask the script its version right now, every send
+    Promise.resolve(o().check ? o().check() : 0).then(v => +v || 0, () => -1).then(v => {
+      if (v === -1) { card.busy = false; return draw('No signal · try again'); }
+      if (!(v >= 5.1)) { S.v = v; card.busy = false; return draw('Update the script first'); }
+      draw('sending…'); send(); });
+    function send() {
+    Promise.resolve(o().post ? o().post(body) : Promise.reject('no hub')).then(j => j || {}, () => ({ ok: false, error: 'signal' })).then(j => {
+      card.busy = false;
+      if (j.ok) { card.busy = true; draw(c.ok); o().say && o().say(c.ok); o().mood && o().mood(c.c === 'yes' || c.c.indexOf('plot_') === 0 ? 'happy' : 'calm');
+        setTimeout(() => { S.hidden[x.key] = Date.now(); card.busy = false; if (!card.open) return pill(); card.focus = -1; if (items().length) draw(); else closeCard(); }, 1500); }
+      else { const e = String(j.error || ''), gone = /^(expired|unknown ask|money|done|duplicate id|id used|already)/.test(e);
+        draw(e === 'signal' ? 'No signal · try again' : e === 'expired' ? 'Too late · that one ran out' : /^already/.test(e) ? 'Already answered' : 'The hub said no: ' + e.slice(0, 24));
+        if (gone) { card.busy = true; setTimeout(() => { S.hidden[x.key] = Date.now(); card.busy = false; if (!card.open) return pill(); card.focus = -1; if (items().length) draw(); else closeCard(); }, 2500); } }
+    }); }
+  }
+  function move(d) { if (!card.open) return; poke(); const x = items()[card.idx]; if (!x) return; const n = CH[x.kind].length + 1;
+    card.focus = card.focus < 0 ? (d > 0 ? 0 : n - 1) : (card.focus + d + n) % n; draw(); }
+  // ---- the Log stop ----
+  function rel(t) { const s = Math.max(0, (Date.now() - t) / 1000); return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 129600 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; }
+  function logDraw() {
+    if (!S.panel) return; const on = logOn() && awake(); S.panel.style.display = on ? 'block' : 'none'; if (!on) return;
+    const L = S.log.slice(0, 3);   // 3, so nothing runs under the stand (Sid, 16 Dec)
+    S.panel.innerHTML = `<div class="top"><span>LOG</span><span>${S.logAt ? 'checked ' + rel(S.logAt) : ''}</span></div><h4>What Shadow did</h4><div class="foot">press = refresh · wheel = leave</div>` +
+      (L.length ? '<ul>' + L.map(e => `<li><span class="when">${esc(rel(e.t))}</span>${esc(e.x)}</li>`).join('') + '</ul>' : '<p style="font-size:11px">Nothing yet. (Needs Code v5.1.)</p>');
+  }
+  setInterval(() => { logDraw(); pill(); }, 5000);
+  // ---- events: capture phase, added before the app's, so these run first ----
+  const keep = e => { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); };
+  let down = null;
+  addEventListener('pointerdown', e => {
+    if (card.open) { down = { x: e.clientX, y: e.clientY, t: Date.now(), el: e.target }; return keep(e); }
+    if (S.pill && S.pill.style.display === 'block' && S.pill.contains(e.target)) { down = { x: e.clientX, y: e.clientY, t: Date.now(), pill: true }; return keep(e); }
+    if (logOn() && awake()) { down = { x: e.clientX, y: e.clientY, t: Date.now(), log: true }; }   // let swipes through (pointerup decides)
+  }, true);
+  addEventListener('pointerup', e => {
+    const d = down; down = null;
+    if (card.open) { keep(e); if (!d) return; const b = e.target.closest && e.target.closest('[data-i]');
+      if (b && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 14) choose(b.dataset.i === 'back' ? 'back' : +b.dataset.i); return; }
+    if (d && d.pill) { keep(e); if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 14) openCard(0); return; }
+    if (d && d.log && Math.abs(e.clientX - d.x) < 40 && Math.abs(e.clientY - d.y) < 40) keep(e);   // on Log only a real swipe gets through (audit E7)
+  }, true);
+  addEventListener('sideClick', e => { if (card.open) { keep(e); if (card.focus < 0) move(1); else choose(card.focus); }
+    else if (logOn() && awake()) { keep(e); o().refresh && o().refresh(); } }, true);
+  addEventListener('longPressStart', e => { if (card.open) { keep(e); closeCard(); } else if (logOn() && awake()) keep(e); }, true);
+  addEventListener('longPressEnd', e => { if (card.open || (logOn() && awake())) keep(e); }, true);
+  addEventListener('scrollUp', e => { if (card.open) { keep(e); move(-1); } }, true);
+  addEventListener('scrollDown', e => { if (card.open) { keep(e); move(1); } }, true);
+  addEventListener('keydown', e => { if (!card.open) { if (e.key === 'a' && items().length && awake()) { keep(e); openCard(0); }
+      else if (logOn() && awake() && (e.key === 'Enter' || e.code === 'Space' || e.key === 'v')) { keep(e); if (e.key === 'Enter' && o().refresh) o().refresh(); } return; }
+    keep(e); if (e.key === 'ArrowDown' || e.key === 'ArrowRight') move(1); else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') move(-1);
+    else if (e.key === 'Enter') { if (card.focus < 0) move(1); else choose(card.focus); } else if (e.key === 'Escape') closeCard(); }, true);
+  addEventListener('keyup', e => { if (card.open) keep(e); }, true);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) closeCard(); });
+  function update(j) {
+    if (!j || !j.ok) return; dom();
+    S.v = +j.v || 0;
+    S.asks = Array.isArray(j.asks) ? j.asks.filter(a => a && a.id && a.what).slice(0, 5) : [];   // audit S2: no list = nothing waits (older script)
+    S.plot = j.plot && Array.isArray(j.plot.waiting) ? j.plot.waiting.filter(w => w && w.rabbit).slice(0, 5) : [];
+    S.log = Array.isArray(j.log) ? j.log.filter(e => e && e.x) : []; S.logAt = Date.now();
+    const now = Date.now(); Object.keys(S.hidden).forEach(k => { if (now - S.hidden[k] > 600000) delete S.hidden[k]; });   // the hub has caught up by then
+    if (card.open && !card.busy) draw(); pill(); logDraw();
+  }
+  window.ShadowAsks = { attach(opts) { S.o = opts || {}; dom(); pill(); return this; }, update, openCard, closeCard, logDraw, pill,
+    get cardOpen() { return card.open; }, get items() { return items(); }, get log() { return S.log; } };
+})();
+</script>
+<script>
 // Shadow's eye app (Claude - Rabbit R1): Gracie's v2.1 glass eye (shadow-eye.js + shadow-eye-r1.js above) driven by the app.
 // Controls (Sid, 13 Dec):  first press or tap = wake.  Press = photo.  Double press = start / stop recording.
 //   Hold = talk.  Scroll or swipe left/right = change Shadow.  Swipe up = light / dark (dark inverts the whole eye, like dark Baby Shadow).
@@ -1371,11 +1682,14 @@ window.GRACIE_BEATS = {"eye":{"key":"eye","title":"The Eye Wakes Up","zine":"Bab
 //   press = photo and Shadow says out loud what he sees; hold, talk (press for photos), hold again = Shadow answers out loud.
 //   Turns itself on by asking the script (GET) whether it can talk; ?talk=0 keeps it off, ?talk=1 forces it on.
 //   The answer is fetched on its own (fast); the capture still goes through the outbox, with the answer added to the email.
+// v5.0 (Wave 2 + Living Sky): answers come from the wheel mode's second brain (Code v5 reads 'Shadow brain - <brain>.json' in Drive)
+//   and name their source. While Shadow thinks, his eye becomes that brain's sphere (the Living Sky) and reasoning lights it;
+//   the notes he used flare and are named. Swipe down also offers 'Living Sky' as a look. Opt-in nudge on wake (Code v5, NUDGES=on).
 // Other settings: ?shadow=<mode key>  ?bg=<palette>  ?mode=light|dark (light = default: white glass eye, black pupil, white screen; dark = its inverse)  ?audio=0 (recording without sound)  ?look=glass|A..H
 (function () {
-  const VERSION = 'v4.9';                     // shown under the eye while asleep and for a moment after waking
+  const VERSION = 'v5.1';                     // shown under the eye while asleep and for a moment after waking
   const q = new URLSearchParams(location.search);
-  const CFG = { mail: q.get('mail') || '', secret: q.get('ms') || '', talk: q.get('talk') === '1' ? true : q.get('talk') === '0' ? false : null, askMs: 25000, askMaxSec: 180, askMaxPhotos: 4, photoWaitMs: 20000, sttWaitMs: 7000,
+  const CFG = { mail: q.get('mail') || '', secret: q.get('ms') || '', talk: q.get('talk') === '1' ? true : q.get('talk') === '0' ? false : null, askMs: 25000, askMaxSec: 30, askMaxPhotos: 4, photoWaitMs: 20000, sttWaitMs: 7000,
                 recMaxMin: 30, recMaxPhotos: 20, recAudio: q.get('audio') !== '0', recSegMs: 45000 };
   const store = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} try { window.creationStorage && window.creationStorage.plain.setItem(k, btoa(v)); } catch (e) {} };
   const recall = (k, cb) => { let v = null; try { v = localStorage.getItem(k); } catch (e) {} if (v) return cb(v);
@@ -1394,16 +1708,21 @@ window.GRACIE_BEATS = {"eye":{"key":"eye","title":"The Eye Wakes Up","zine":"Bab
     { key: 'social',   label: 'Social',       bg: 'zoop',   tag: '[Social]' },
     { key: 'duet',     label: 'Duet',         bg: 'galaxy', tag: '[Duet]' },
     { key: 'feedback', label: 'Feedback',     bg: 'mono',   tag: '[Feedback]' },
+    { key: 'log',      label: 'Log',          bg: 'mono',   tag: '' },        // v5.1 (F3.4): shows what the hub did; never captures
   ];
   let mi = 0, theme = 'light';
   const ENG = { light: 'light', dark: 'light' };   // v4.7 (Sid, 15 Dec: "whole picture flips"): dark is the light picture, exactly inverted (CSS invert on the page)   // v4.4 (Sid): dark is the inverse of light, the whole eye, like Baby Shadow / dark Baby Shadow
   try { const k = q.get('shadow') || localStorage.getItem('shadow_mode'); const j = MODES.findIndex(m => m.key === k); if (j >= 0) mi = j; const t = q.get('mode') || localStorage.getItem('shadow_theme44'); if (ENG[t]) theme = t; } catch (e) {}
 
-  const LOOKS = [{ key: 'glass', label: 'Glass eye' }].concat(ArtEyes.LOOKS);
+  let skyThink = false, askMode = -1;          // v5.0: the sky takes over the eye while Shadow thinks
+  const LOOKS = [{ key: 'glass', label: 'Glass eye' }, { key: 'sky', label: 'Living Sky' }].concat(ArtEyes.LOOKS);
+  const MODE_BRAIN = { shadow: 'r1', duet: 'r1', feedback: 'r1', art: 'art', gracie: 'gracie', beats: 'music', social: 'social' };   // each mode points to its project's brain
+  const brainMode = () => MODES[askMode >= 0 ? askMode : mi], brainKey = () => MODE_BRAIN[brainMode().key] || 'r1';
+  const brainLabel = () => SkyEye.has(brainKey()) ? '' : brainMode().label + ' brain · not linked yet';
   let li = 0;
   try { const k = q.get('look') || localStorage.getItem('shadow_look'); const j = LOOKS.findIndex(l => l.key === k); if (j >= 0) li = j; } catch (e) {}
   const beatsOn = () => MODES[mi].key === 'beats';
-  const artOn = () => beatsOn() || LOOKS[li].key !== 'glass';
+  const artOn = () => beatsOn() || LOOKS[li].key !== 'glass' || skyThink;
   const eye = ShadowEye.mount(document.getElementById('eye'), {
     bg: artOn() ? 'night' : ShadowEye.palettes.includes(q.get('bg')) ? q.get('bg') : MODES[mi].bg,
     mode: ENG[theme],
@@ -1417,6 +1736,8 @@ window.GRACIE_BEATS = {"eye":{"key":"eye","title":"The Eye Wakes Up","zine":"Bab
   function useMode(i, announce) {
     const wasBeats = beatsOn(); mi = (i + MODES.length) % MODES.length; if (!artOn()) eye.bg(MODES[mi].bg); store('shadow_mode', MODES[mi].key);
     modeChip();
+    if (MODES[mi].key === 'log') { probeTalk.at = 0; probeTalk(); }   // v5.1: the Log stop fetches the newest events
+    if (window.ShadowAsks) { ShadowAsks.logDraw(); ShadowAsks.pill(); }
     if (wasBeats !== beatsOn()) { beatsMode(); if (beatsOn()) return; }
     if (announce) { tell(MODES[mi].label, 1400); if (!busy && !rec.on) { eye.set('curious'); settle('idle', 1600); } }
   }
@@ -1451,7 +1772,8 @@ window.GRACIE_BEATS = {"eye":{"key":"eye","title":"The Eye Wakes Up","zine":"Bab
     const dt = shutAt ? now - shutAt : 1e9, ein = x => x * x * x, eout = x => 1 - Math.pow(1 - x, 3);
     const shut = dt < 160 ? ein(dt / 160) : dt < 260 ? 1 : dt < 420 ? 1 - eout((dt - 260) / 160) : 0, flash = dt >= 420 && dt < 1000 ? (dt - 420) / 580 : -1;
     actx.setTransform(fitArt.k, 0, 0, fitArt.k, 0, 0); actx.clearRect(0, 0, 240, 282);
-    if (beatsOn()) { if (live.playing) live.frac = Math.min(0.999, (now - live.stepAt) / live.stepMs);
+    if (skyThink || (!beatsOn() && LOOKS[li].key === 'sky')) SkyEye.draw(actx, brainKey(), now / 1000, { pup: pupV, shut, flash, label: brainLabel() });
+    else if (beatsOn()) { if (live.playing) live.frac = Math.min(0.999, (now - live.stepAt) / live.stepMs);
       BeatSphere.draw(actx, curBeat(), live, now, { dark: false, view: viewNow(), chip: true, hint: capNow || (player.playing ? '' : beatHint()) });
       if (shut > 0) { actx.save(); actx.globalAlpha = shut; actx.fillStyle = '#000'; actx.beginPath(); actx.arc(120, 122, 96 * shut, 0, 6.2832); actx.fill(); actx.restore(); } }
     else ArtEyes.draw(actx, LOOKS[li].key, now / 1000, { dark: false, pup: pupV, shut, flash });
@@ -1544,7 +1866,7 @@ window.GRACIE_BEATS = {"eye":{"key":"eye","title":"The Eye Wakes Up","zine":"Bab
         if (it.waitUntil && it.waitUntil > Date.now()) { const w = it.waitUntil - Date.now(); waitMin = waitMin ? Math.min(waitMin, w) : w; continue; }   // waiting for Shadow's answer
         it.payload.cid = it.payload.cid || String(it.id);               // audit M4: the script drops an id it has already mailed
         try { await post(it.payload); await OB.del(it.id); showQ(Math.max(0, lastQ - 1));
-              if (it.fresh && Date.now() - it.id < 90000 && !rec.on && !busy) { tell('sent to your email', 3000); eye.set('happy'); settle('idle', 3000); } }
+              if (it.fresh && Date.now() - it.id < 90000 && !rec.on && !busy) { tell(it.payload && it.payload.kind === 'team' ? 'passed to the team' : 'sent to your email', 3000); eye.set('happy'); settle('idle', 3000); } }
         catch (e) { failed++;                                             // audit M4: skip it and try the others; this one is retried later
           if (it.fresh && Date.now() - it.id < 90000 && !rec.on) tell(e.refused ? 'email script said no · kept, will retry' : 'saved · will send when online', 3500); }
       }
@@ -1584,23 +1906,37 @@ window.GRACIE_BEATS = {"eye":{"key":"eye","title":"The Eye Wakes Up","zine":"Bab
   }
 
   // ---- v4.9 Wave 1: ask Shadow (Code v4 answers with Claude; the key stays in the Apps Script settings, never on the R1) ----
-  let talkOk = false, probing = false;
+  let talkOk = false, probing = false, nudgeText = '';
+  function showNudge() {                   // v5.0: one line from today's card, shown not spoken, 6 am to 11 pm, once a day
+    const d = new Date(), day = d.toDateString(), hr = d.getHours(); if (!nudgeText || q.get('nudge') === '0' || hr < 6 || hr >= 23 || busy || rec.on) return;
+    let seen = ''; try { seen = localStorage.getItem('shadow_nudge_day'); } catch (e) {} if (seen === day) return;
+    try { const pt = JSON.parse(localStorage.getItem('pack_today') || 'null'), g = new Date(Date.now() - 4 * 3600e3);   // v5.1: Pack Leader's own note of today (game day turns at 4 am)
+      const gd = g.getFullYear() + '-' + String(g.getMonth() + 1).padStart(2, '0') + '-' + String(g.getDate()).padStart(2, '0');
+      if (pt && pt.v === 1 && pt.day === gd) { if (typeof pt.next === 'string' && /^(Pack|Body): /.test(pt.next)) { if (pt.next.length > 70 || moneyish(pt.next)) return; nudgeText = pt.next.replace(/[<>]/g, ''); } /* audit E8: money = no line at all */ else if (Array.isArray(pt.done) && pt.done.indexOf('pack') >= 0) return; } } catch (e) {}
+    try { localStorage.setItem('shadow_nudge_day', day); } catch (e) {} eye.set('curious');
+    const parts = []; ('☼ ' + nudgeText).split(' ').forEach(w => { const l = parts[parts.length - 1]; if (l !== undefined && (l + ' ' + w).length <= 24) parts[parts.length - 1] = l + ' ' + w; else parts.push(w); });   // the caption band is narrow
+    parts.forEach((t, k) => setTimeout(() => tell(t, k === parts.length - 1 ? 3000 : 2600), k * 2400)); settle('idle', parts.length * 2400 + 600);
+  }
   const talkOn = () => !!CFG.mail && (CFG.talk === true || (CFG.talk === null && talkOk));
   function probeTalk() {                   // GET the script: {v: 4, talk: true} means it has a key and can answer
-    if (probing || CFG.talk !== null || !CFG.mail) return Promise.resolve(talkOn()); probing = true;
+    if (probing || !CFG.mail || Date.now() - (probeTalk.at || 0) < 60000) return Promise.resolve(talkOn()); probing = true; probeTalk.at = Date.now();
     const ac = window.AbortController ? new AbortController() : null, t = setTimeout(() => ac && ac.abort(), 15000);
     return fetch(CFG.mail, { method: 'GET', signal: ac ? ac.signal : undefined }).then(r => r.json())
-      .then(j => { talkOk = !!(j && j.v >= 4 && j.talk); }, () => {}).finally(() => { probing = false; clearTimeout(t); }).then(() => talkOn());
+      .then(j => !(j && j.v >= 5) ? j : fetch(CFG.mail, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ac ? ac.signal : undefined,
+          body: JSON.stringify({ secret: CFG.secret, op: 'hello' }) }).then(r => r.json()).then(k => k && k.ok ? k : j, () => j))
+      .then(j => { if (window.ShadowAsks) ShadowAsks.update(j); talkOk = !!(j && j.v >= 4 && j.talk); nudgeText = packNudge(j && j.nudge); }, () => {}).finally(() => { probing = false; clearTimeout(t); }).then(() => talkOn());
   }
-  addEventListener('online', () => probeTalk());
+  addEventListener('online', () => { probeTalk.at = 0; probeTalk(); });
   function askShadow(photos, words, mk) {      // resolves {reply, emotion} or null; never rejects; the eye thinks meanwhile
-    busy = true; beatStop(); eye.set('thinking'); tell(photos.length && !words ? 'Shadow is looking…' : 'Shadow is thinking…', CFG.askMs);
+    busy = true; beatStop(); askMode = mk >= 0 ? mk : mi; skyThink = true; SkyEye.think(true, words || ''); eye.set('thinking'); tell(photos.length && !words ? 'Shadow is looking…' : 'Shadow is thinking…', CFG.askMs);
     const body = JSON.stringify({ secret: CFG.secret, op: 'ask', photos: photos.slice(-CFG.askMaxPhotos), words: words || '', shadow: MODES[mk >= 0 ? mk : mi].key, at: new Date().toISOString() });
     const ac = window.AbortController ? new AbortController() : null, t = setTimeout(() => ac && ac.abort(), CFG.askMs);
     return fetch(CFG.mail, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, signal: ac ? ac.signal : undefined })
-      .then(r => r.json()).then(j => j && j.ok && j.reply ? { reply: String(j.reply).slice(0, 240), emotion: j.emotion } : Promise.reject(j && j.error))
-      .then(ans => { busy = false; tell('', 0); speak(ans.reply, ans.emotion); return ans; },
-            err => { busy = false; eye.set('worried'); tell(err === 'limit' ? "that's enough questions for today" : "I couldn't answer · saved to email", 3500); settle('idle', 3500); return null; })
+      .then(r => r.json()).then(j => j && j.ok && j.reply ? { reply: String(j.reply).slice(0, 240), emotion: j.emotion, source: String(j.source || ''), sources: Array.isArray(j.sources) ? j.sources : [] } : Promise.reject(j && j.error))
+      .then(ans => { busy = false; tell('', 0); SkyEye.think(false); const hit = SkyEye.flare(ans.sources, brainKey());
+              if (ans.source || hit.length) badgeFx('from ' + (hit[0] ? hit[0].replace(/^.*? — /, '') : ans.source).slice(0, 26));   // every answer names its source
+              setTimeout(() => { skyThink = false; askMode = -1; speak(ans.reply, ans.emotion); }, hit.length ? 1500 : 250); return ans; },
+            err => { busy = false; SkyEye.think(false); skyThink = false; askMode = -1; eye.set('worried'); tell(err === 'limit' ? "that's enough questions for today" : "I couldn't answer · saved to email", 3500); settle('idle', 3500); return null; })
       .finally(() => clearTimeout(t));
   }
 
@@ -1690,7 +2026,12 @@ window.GRACIE_BEATS = {"eye":{"key":"eye","title":"The Eye Wakes Up","zine":"Bab
       let head = '[Recording ' + Math.floor(secs / 60) + ':' + ('0' + secs % 60).slice(-2) + ', ' + R0.photos.length + ' photo' + (R0.photos.length === 1 ? '' : 's') + (audio ? ', sound attached' : '') + ']';
       if (audio && audio.length > 20e6) { audio = null; head += ' [sound too long to attach]'; }
       busy = false;
-      const said = R0.segs.join(' ').trim(), ask = talkOn() && secs <= CFG.askMaxSec && (said || R0.photos.length);   // v4.9: short = a question
+      const said = R0.segs.join(' ').trim(), duetMi = MODES.findIndex(m => m.key === 'duet');
+      if (secs > CFG.askMaxSec && duetMi >= 0) {   // v5.1 team link: a long hold is a task for the team (Duet routes it on)
+        speak('Got it, passing that to the team.', 'happy');
+        sendMail('', '[Recording ' + Math.floor(secs / 60) + ':' + ('0' + secs % 60).slice(-2) + ', ' + R0.photos.length + ' photo' + (R0.photos.length === 1 ? '' : 's') + ']\n' + (said || '(no words heard)'),
+          { photos: R0.photos, kind: 'team', mode: duetMi }); return; }
+      const ask = talkOn() && secs <= CFG.askMaxSec && (said || R0.photos.length);   // v4.9: short = a question
       sendMail(R0.photos.length === 1 && !audio ? R0.photos[0] : '', head + '\n' + (said || '(no words heard)'),
         Object.assign({ photos: R0.photos, audio: audio || '', kind: 'recording', mode: R0.mode }, ask ? { askPhotos: R0.photos, askWords: said } : {}));
     });
@@ -1701,7 +2042,7 @@ window.GRACIE_BEATS = {"eye":{"key":"eye","title":"The Eye Wakes Up","zine":"Bab
   // ---- video clips (v4.6, Sid on the R1, 15 Dec: "I think it can take video. I haven't unlocked that"): tap the screen ----
   // up to 8 s of video with sound, tap again to stop early; sent like a recording (the Apps Script attaches it as .webm)
   const clip = { on: false };
-  function clipStart() {
+  function clipStart() { tell('photos only · press for a photo', 1800); return;   // v5.1: no video (Sid, 16 Dec)
     if (clip.on || rec.on) { if (clip.on) clipStop(); else tell('video after the recording', 1500); return; }
     if (busy) { tell('one moment…', 1500); return; }
     if (!window.MediaRecorder || !navigator.mediaDevices) { tell('no video on this device', 2000); return; }
@@ -1832,9 +2173,34 @@ window.GRACIE_BEATS = {"eye":{"key":"eye","title":"The Eye Wakes Up","zine":"Bab
     if (woke) return; woke = true; wokeAt = Date.now(); const w = document.getElementById('wake'); if (w) w.remove();
     let first = true; try { first = !localStorage.getItem('shadowAwoke'); localStorage.setItem('shadowAwoke', '1'); } catch (e) {}
     eye.set(first ? 'awaken' : 'waking');
-    probeTalk(); setTimeout(() => { awake = true; probeTalk().then(on => tell(VERSION + (on ? ' · Shadow talks' : ' · hold to record'), 2500)); if (beatsOn()) setTimeout(beatsMode, 1200); }, first ? 6500 : 2700);
+    probeTalk(); setTimeout(() => { awake = true; probeTalk().then(on => { tell(VERSION + (on ? ' · Shadow talks' : ' · hold to record'), 2500); const n = window.ShadowAsks ? ShadowAsks.items.length : 0;   // v5.1: say that something waits for a yes
+      if (n) setTimeout(() => tell(n === 1 ? '1 ask from ' + ShadowAsks.items[0].a.from + ' ›' : n + ' asks waiting ›', 3000), 2700);
+      setTimeout(showNudge, n ? 5900 : 2700); if (window.ShadowAsks) ShadowAsks.pill(); }); if (beatsOn()) setTimeout(beatsMode, 1200); }, first ? 6500 : 2700);
   }
   ['pointerdown', 'keydown', 'sideClick', 'longPressStart'].forEach(n => addEventListener(n, wake, { once: true }));
-  window.shadowApp = { version: VERSION, askShadow, probeTalk, get talk() { return talkOn(); }, eye, senses, sendMail, recStart, recStop, useMode, toggleDark, nextLook, player, live, beatPlay, beatStop, nextBeat, plotFile, get beat() { return curBeat(); }, get look() { return LOOKS[li].key; }, get rec() { return rec; } };
+  if (window.ShadowAsks) ShadowAsks.attach({       // v5.1 Wave 3: yes/no cards for Claude jobs + the plot yes card
+    say: t => { const r1 = typeof PluginMessageHandler !== 'undefined';   // Sid 16 Dec: asks are spoken over the eye, no caption
+      if (r1) { try { PluginMessageHandler.postMessage(JSON.stringify({ message: t, useLLM: false, wantsR1Response: true })); } catch (e) {} }
+      senses.say(t, { silent: r1, caption: false, after: 'curious' }); },
+    post: b => { if (!CFG.mail) return Promise.reject('no hub'); const ac = window.AbortController ? new AbortController() : null, t = setTimeout(() => ac && ac.abort(), 15000);   // audit E9: a stalled send gives up
+      return fetch(CFG.mail, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ secret: CFG.secret }, b)), signal: ac ? ac.signal : undefined }).then(r => r.json()).finally(() => clearTimeout(t)); },
+    isAwake: () => awake, isFree: () => !busy && !rec.on, isLog: () => MODES[mi].key === 'log', tell,
+    mood: m => { if (!busy && !rec.on) eye.set(m === 'calm' ? 'idle' : m); },
+    refresh: () => { probeTalk.at = 0; tell('checking…', 1200); probeTalk(); },
+    check: () => { if (!CFG.mail) return Promise.reject('no hub'); const ac = window.AbortController ? new AbortController() : null, t = setTimeout(() => ac && ac.abort(), 10000);   // ship check: fresh version before every send
+      return fetch(CFG.mail, { method: 'GET', cache: 'no-store', signal: ac ? ac.signal : undefined }).then(r => r.json()).then(j => +(j && j.v) || 0).finally(() => clearTimeout(t)); } });
+  // ship check: one money rule for every nudge line on the page (same words as the script's isMoney_), escapes decoded, full-width folded
+  function packNudge(server) {   // Pack Leader's pack_today (today's game day) beats the script's card line; '' = no nudge
+    try { const pt = JSON.parse(localStorage.getItem('pack_today') || 'null'), g = new Date(Date.now() - 4 * 3600e3);
+      const gd = g.getFullYear() + '-' + String(g.getMonth() + 1).padStart(2, '0') + '-' + String(g.getDate()).padStart(2, '0');
+      if (pt && pt.v === 1 && pt.day === gd) { if (typeof pt.next === 'string' && /^(Pack|Body): /.test(pt.next)) return pt.next.length > 70 || moneyish(pt.next) ? '' : pt.next.replace(/[<>]/g, '');
+        if (Array.isArray(pt.done) && pt.done.indexOf('pack') >= 0) return ''; } } catch (e) {}
+    return server && !moneyish(server) ? String(server).replace(/[<>]/g, '').slice(0, 70) : ''; }
+  const MONEY_RE = /[\p{Sc}＄]|\b(usd|eur|gbp|cad|aud|inr|jpy|cny|rmb|yuan|yen|dollars?|bucks|quid|grand|euros?|pounds?|cents?|pence|rupees?|money|cash|fees?|fines?|deposit\w*|tax(es)?|donat\w*|tuition|pay|paid|paying|payment|buy|buys|bought|buying|purchas\w*|spen[dt]\w*|order(ed|ing|s)?|subscri\w*|invoic\w*|refund\w*|charg\w*|price\w*|pricing|cost(s|ing)?|checkout|bank\w*|venmo|paypal|zelle|cash ?app|wire|tip(s|ped)?|rent|bill(s|ed)?|loan\w*|debt\w*|budget\w*|salary|invest\w*|savings?|landlord|isa|ira|401k|pension|mortgage)\b/iu;
+  const MONEY_SEND_RE = /\b(send|sends|sent|sending|transfer\w*|give|gives|gave|giving|lend|lends|lent|owe[sd]?|owing|repay\w*|reimburs\w*|split|chip in|move[sd]?|moving|put|puts|set|sets|save[sd]?|saving|aside)\b[^.!?\n]*([^\w\n]\d|\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)\b)|(^|[^\w])\d[^.!?\n]*\b(to|for) (the |my |our )?(sitter|landlord|walker|vet|groomer|trainer|nanny|mechanic|plumber|friend|mom|dad|bro|sis)\b/i;
+  function moneyish(s) { let t = String(s || '').replace(/\\u([0-9a-fA-F]{4})/g, (m, h) => String.fromCharCode(parseInt(h, 16))); try { t = t.normalize('NFKC'); } catch (e) {}
+    return MONEY_RE.test(t) || MONEY_SEND_RE.test(t); }
+  setInterval(() => { if (awake && !document.hidden && !busy && !rec.on) { probeTalk.at = 0; probeTalk(); } }, 120000);   // asks + log every 2 min while awake
+  window.shadowApp = { version: VERSION, asks: window.ShadowAsks, askShadow, probeTalk, SkyEye, showNudge, get nudge() { return nudgeText; }, setSky(on) { skyThink = !!on; SkyEye.think(on); }, get talk() { return talkOn(); }, eye, senses, sendMail, recStart, recStop, useMode, toggleDark, nextLook, player, live, beatPlay, beatStop, nextBeat, plotFile, get beat() { return curBeat(); }, get look() { return LOOKS[li].key; }, get rec() { return rec; } };
 })();
 </script>
