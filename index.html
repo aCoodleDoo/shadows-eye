@@ -13,9 +13,10 @@
  #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none}
  #thumb{position:fixed;left:50%;top:45%;width:150px;height:auto;transform:translate(-50%,-50%) rotate(-4deg) scale(1);border:4px solid #fff;border-bottom-width:14px;box-shadow:0 6px 18px rgba(0,0,0,.5);opacity:0;pointer-events:none;border-radius:2px}
  #queue{position:fixed;right:10px;bottom:40px;font:bold 11px 'Space Mono',ui-monospace,monospace;color:#888;opacity:0;pointer-events:none}
- html.inv #modechip{filter:invert(1)}
- #modechip{position:fixed;left:8px;bottom:8px;padding:2px 7px;border-radius:9px;font:bold 10px 'Space Mono',ui-monospace,monospace;color:#fff;opacity:0;pointer-events:none;transition:opacity 300ms}
- #badge{position:fixed;left:50%;bottom:36px;z-index:45;transform:translateX(-50%);padding:4px 10px;border-radius:12px;background:#fff;color:#111;font:bold 12px 'Space Mono',ui-monospace,monospace;opacity:0;pointer-events:none;white-space:nowrap}
+ html.inv #modechip i{filter:invert(1)}
+ #modechip i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px}
+ #modechip{position:fixed;left:6px;bottom:6px;padding:2px 8px 2px 6px;border-radius:12px;background:#fff;border:2px solid #111;font:bold 10px 'Space Mono',ui-monospace,monospace;color:#111;opacity:0;pointer-events:none;transition:opacity 300ms}
+ #badge{position:fixed;left:50%;bottom:36px;z-index:45;transform:translateX(-50%);padding:3px 10px;border-radius:12px;background:#fff;color:#111;border:2px solid #111;font:bold 12px 'Space Mono',ui-monospace,monospace;opacity:0;pointer-events:none;white-space:nowrap}
 </style></head>
 <body>
 <div id="eye" aria-live="polite"></div>
@@ -532,7 +533,7 @@
         `<g transform="translate(0 ${f2(P.dy)}) rotate(${f2(P.tilt)} ${CX} ${CY})">${ripples(P, CX, CY, Math.max(ro, (opts.voice === 'scope' ? SC_OUT + SC_AMP : LACE_OUT + LACE_AMP * P.level) * k), pal)}${opts.halo ? halo(CX, HY, P.halo, pal) : ''}` +
         (k < 1 ? `<g opacity="${f2(1 - k)}">${eyeBits}</g>` : '') + (opts.voice === 'scope' ? scope : lace)(Object.assign({}, P, { wave: k }), pal, CX, CY) + flashRing(P, pal) + `</g>`;
     }
-    const cap = opts.caption ? `<rect x="10" y="28" width="220" height="26" rx="13" fill="#fff"/><text x="120" y="46" font-family="Space Mono, ui-monospace, monospace" font-size="13" text-anchor="middle" fill="#000">${String(opts.caption).replace(/[<&>]/g, ch => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;' }[ch]))}</text>` : '';
+    const cap = opts.caption ? `${(w => `<rect x="${120 - w / 2}" y="28" width="${w}" height="26" rx="13" fill="#fff" stroke="#111" stroke-width="2"/>`)(Math.min(226, Math.round(String(opts.caption).length * 7.85) + 26))}<text x="120" y="46" font-family="Space Mono, ui-monospace, monospace" font-size="13" text-anchor="middle" fill="#000">${String(opts.caption).replace(/[<&>]/g, ch => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;' }[ch]))}</text>` : '';
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${opts.width || W}" height="${opts.height || H}"><title>Shadow's eye: ${String(P.state).replace(/[<&>]/g, '')}</title><rect width="${W}" height="${H}" fill="${pal.bg}"/>${body}${cap}</svg>`;
   }
 
@@ -1687,7 +1688,7 @@ SkyEye.add({"schema":"shadow-sky/1","brain":"r1","name":"Rabbit R1","root":129,"
 //   the notes he used flare and are named. Swipe down also offers 'Living Sky' as a look. Opt-in nudge on wake (Code v5, NUDGES=on).
 // Other settings: ?shadow=<mode key>  ?bg=<palette>  ?mode=light|dark (light = default: white glass eye, black pupil, white screen; dark = its inverse)  ?audio=0 (recording without sound)  ?look=glass|A..H
 (function () {
-  const VERSION = 'v5.1';                     // shown under the eye while asleep and for a moment after waking
+  const VERSION = 'v5.1.1';                     // shown under the eye while asleep and for a moment after waking
   const q = new URLSearchParams(location.search);
   const CFG = { mail: q.get('mail') || '', secret: q.get('ms') || '', talk: q.get('talk') === '1' ? true : q.get('talk') === '0' ? false : null, askMs: 25000, askMaxSec: 30, askMaxPhotos: 4, photoWaitMs: 20000, sttWaitMs: 7000,
                 recMaxMin: 30, recMaxPhotos: 20, recAudio: q.get('audio') !== '0', recSegMs: 45000 };
@@ -1744,7 +1745,7 @@ SkyEye.add({"schema":"shadow-sky/1","brain":"r1","name":"Rabbit R1","root":129,"
   // v4.6: a small chip in the corner always says which project a capture goes to (nothing shows for plain Shadow)
   const CHIP = { art: '#d9480f', gracie: '#e8650a', social: '#c2185b', duet: '#6d28d9', feedback: '#555555', beats: '#0b7a5c' };
   function modeChip() { const c = document.getElementById('modechip'), m = MODES[mi]; if (!c || !m) return;
-    c.textContent = m.tag ? m.label : ''; c.style.background = CHIP[m.key] || '#333'; c.style.opacity = m.tag ? '0.9' : '0'; }
+    c.textContent = m.tag ? m.label : ''; if (m.tag) { const d = document.createElement('i'); d.style.background = CHIP[m.key] || '#333'; c.prepend(d); }   /* v5.1.1: outlined pill + colour dot */ c.style.opacity = m.tag ? '0.9' : '0'; }
   setTimeout(modeChip, 0);
   function applyTheme() { document.documentElement.classList.toggle('inv', theme === 'dark'); }
   applyTheme();
@@ -1884,7 +1885,7 @@ SkyEye.add({"schema":"shadow-sky/1","brain":"r1","name":"Rabbit R1","root":129,"
     if (camNote && !photo) { words = (words ? words + '\n\n' : '') + '[' + camNote + ']'; camNote = ''; }
     if (tag()) words = tag() + (words || (photo ? 'photo' : ''));
     // v4.7: say which Shadow made it in its own line, so the intake doesn't rely on the spoken tag (the live Apps Script prints the transcript as-is)
-    words = (words || '') + '\n\nShadow: ' + MODES[mk].key; sendMi = -1;
+    if (MODES[mk].key !== 'shadow') words = (words || '') + '\n\nShadow: ' + MODES[mk].key; sendMi = -1;   // v5.1.1: no line for the default Shadow
     const payload = Object.assign({ secret: CFG.secret, photo: photo || '', transcript: words, at: new Date().toISOString(), device: 'r1', shadow: MODES[mk].key, theme, look: LOOKS[li].key }, extra || {});
     const askP = extra && extra.askPhotos, askW = extra && extra.askWords;
     delete payload.askPhotos; delete payload.askWords;
@@ -1968,7 +1969,7 @@ SkyEye.add({"schema":"shadow-sky/1","brain":"r1","name":"Rabbit R1","root":129,"
   // v4.6 hardening (audit 14 Dec): sound kept if the page is hidden, a photo taken just before stop is waited for,
   // speech segments have a watchdog, stray timers are cleared, a late microphone never reopens after stop.
   let rec = { on: false };
-  const recLine = () => { const s = Math.round((Date.now() - rec.t0) / 1000); return '● rec ' + Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2) + (rec.photos.length ? ' · ' + rec.photos.length + ' photo' + (rec.photos.length > 1 ? 's' : '') : '') + (s < 6 && !rec.photos.length ? ' · hold to stop' : ''); };
+  const recLine = () => { const s = Math.round((Date.now() - rec.t0) / 1000); return '● rec ' + Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2) + (rec.photos.length ? ' · ' + rec.photos.length + ' photo' + (rec.photos.length > 1 ? 's' : '') : '') + (s > CFG.askMaxSec ? ' · team task' : s < 6 && !rec.photos.length ? ' · hold to stop' : ''); };
   const lockScreen = R => { try { navigator.wakeLock && navigator.wakeLock.request('screen').then(l => { R.wakeLock = l; }, () => {}); } catch (e) {} };
   function startRecorder(R) {
     const s = senses.stream; if (!s || !CFG.recAudio || !window.MediaRecorder) return;
@@ -2010,7 +2011,7 @@ SkyEye.add({"schema":"shadow-sky/1","brain":"r1","name":"Rabbit R1","root":129,"
       .finally(() => { R.snapping = false; setTimeout(() => { if (R.on && !R.snapping) eye.set('idle'); }, 1300); });
   }
   function recStop() {
-    const R0 = rec; if (!R0.on) return; R0.on = false;
+    const R0 = rec; if (!R0.on) return; R0.on = false; R0.t1 = Date.now();   // v5.1.1: the hold ends here
     clearTimeout(R0.segTimer); clearTimeout(R0.dogTimer); clearTimeout(R0.maxTimer); clearInterval(R0.clock); busy = true; eye.set('thinking'); tell('wrapping up…');
     if (R0.browser) { try { R0.browser.stop(); } catch (e) {} }
     const stt = new Promise(ok => { if (typeof CreationVoiceHandler === 'undefined') return setTimeout(ok, 600);
@@ -2022,7 +2023,7 @@ SkyEye.add({"schema":"shadow-sky/1","brain":"r1","name":"Rabbit R1","root":129,"
       .then(b => !b || !b.size ? null : new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => ok(null); fr.readAsDataURL(b); }));
     Promise.all([stt, snd, R0.snapP ? R0.snapP.catch(() => {}) : null]).then(([, audio]) => {
       senses.mic(false); try { R0.wakeLock && R0.wakeLock.release(); } catch (e) {}
-      const secs = Math.round((Date.now() - R0.t0) / 1000);
+      const secs = Math.round(((R0.t1 || Date.now()) - R0.t0) / 1000);
       let head = '[Recording ' + Math.floor(secs / 60) + ':' + ('0' + secs % 60).slice(-2) + ', ' + R0.photos.length + ' photo' + (R0.photos.length === 1 ? '' : 's') + (audio ? ', sound attached' : '') + ']';
       if (audio && audio.length > 20e6) { audio = null; head += ' [sound too long to attach]'; }
       busy = false;
