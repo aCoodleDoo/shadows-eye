@@ -289,6 +289,14 @@
   // speaking (default): the eye gives way to a guilloche lace ring — chords zig-zag between an inner ring and an outer ring
   // that ripples with the voice; three pens (gold, blue, white), each a turn behind the last ("one wave, many turns").
   const LACE_IN = 36, LACE_OUT = 64, LACE_AMP = 40, SC_OUT = 58, SC_AMP = 18;
+  function eqBars(P, pal, cx, cy) {       // v5.1.2 (Sid): the standard bar visualizer while Shadow speaks
+    const k = P.wave; if (k <= 0.01) return ''; const n = 17, W = 176, bw = 6.2, step = (W - bw) / (n - 1), out = [];
+    for (let i = 0; i < n; i++) { const u = (i - (n - 1) / 2) / ((n - 1) / 2), env = 0.35 + 0.65 * Math.cos(u * Math.PI / 2);
+      const b = P.bands ? clamp(P.bands[Math.floor(i / n * P.bands.length)] || 0, 0, 1) : 0.3 + 0.7 * Math.abs(Math.sin(P.abs / 105 + i * 1.31) * Math.sin(P.abs / 173 + i * 0.77));
+      const hh = Math.max(bw / 2, 58 * k * clamp(P.level, 0, 1) * env * b);
+      out.push(`<rect x="${f2(cx - W / 2 + i * step)}" y="${f2(cy - hh)}" width="${bw}" height="${f2(2 * hh)}" rx="${bw / 2}"/>`); }
+    return `<g fill="${P.dark ? '#ffffff' : '#111111'}" opacity="${f2(Math.min(1, k * 1.4))}">${out.join('')}</g>`;
+  }
   function scope(P, pal, cx, cy) {        // option voice:'scope': three waveform rings, a gyroscope of voice; real samples when the page has Shadow's audio
     const k = P.wave; if (k <= 0.01) return '';
     let s = `<circle cx="${cx}" cy="${cy}" r="${f2(4 * k)}" fill="${pal.gold}"/>`;     // the world model's nucleus, speaking
@@ -340,8 +348,8 @@
   }
   function ripples(P, cx, cy, ro, pal) { // mic on: Sid's voice as a live waveform ring round the eye (it shows whenever the mic is live)
     if (P.ripple <= 0.01) return '';
-    const lv = P.hearLv || 0, d = waveRingPath(cx, cy, ro + 9, 7, P.samples, P.abs, 0.25 + 0.75 * lv, 0);
-    return `<path d="${d}" fill="none" stroke="${pal.blue}" stroke-width="1.4" stroke-linejoin="round" opacity="${f2(P.ripple)}"/>`;
+    const lv = P.hearLv || 0, d = waveRingPath(cx, cy, ro + 9, 9, P.samples, P.abs, 0.5 + 0.5 * lv, 0);
+    return `<path d="${d}" fill="none" stroke="${pal.blue}" stroke-width="2.2" stroke-linejoin="round" opacity="${f2(P.ripple)}"/>`;
   }
   function lensRing(P, cx, cy, ro, pal) { // camera on: cut gold dashes turn slowly round the eye, always visible while the camera runs
     if (P.lens <= 0.01) return ''; let s = ''; const n = 36, r = ro + 8, rot = P.abs / 4000 * 2 * Math.PI;
@@ -530,8 +538,8 @@
       const ro = RO * (1 - k), cutR = Math.max((opts.voice === 'scope' ? SC_OUT + SC_AMP + 8 : LACE_OUT + LACE_AMP * P.level + 8) * k, ro + 7);
       const eyeBits = k < 1 ? orb(CX, CY, Math.max(ro, 0.1), P, 'e' + (opts.uid || 0), opts.voice) : '';
       body = (showWorld ? world(P, pal, { cutR, halo: !!opts.halo }) : '') + (opts.shadow === false ? '' : castShadow(P, pal)) +
-        `<g transform="translate(0 ${f2(P.dy)}) rotate(${f2(P.tilt)} ${CX} ${CY})">${ripples(P, CX, CY, Math.max(ro, (opts.voice === 'scope' ? SC_OUT + SC_AMP : LACE_OUT + LACE_AMP * P.level) * k), pal)}${opts.halo ? halo(CX, HY, P.halo, pal) : ''}` +
-        (k < 1 ? `<g opacity="${f2(1 - k)}">${eyeBits}</g>` : '') + (opts.voice === 'scope' ? scope : lace)(Object.assign({}, P, { wave: k }), pal, CX, CY) + flashRing(P, pal) + `</g>`;
+        `<g transform="translate(0 ${f2(P.dy)}) rotate(${f2(opts.voice === 'eq' && k > 0.5 ? 0 : P.tilt)} ${CX} ${CY})">${ripples(P, CX, CY, Math.max(ro, (opts.voice === 'scope' ? SC_OUT + SC_AMP : LACE_OUT + LACE_AMP * P.level) * k), pal)}${opts.halo ? halo(CX, HY, P.halo, pal) : ''}` +
+        (k < 1 ? `<g opacity="${f2(1 - k)}">${eyeBits}</g>` : '') + (opts.voice === 'scope' ? scope : opts.voice === 'eq' ? eqBars : lace)(Object.assign({}, P, { wave: k }), pal, CX, CY) + flashRing(P, pal) + `</g>`;
     }
     const cap = opts.caption ? `${(w => `<rect x="${120 - w / 2}" y="28" width="${w}" height="26" rx="13" fill="#fff" stroke="#111" stroke-width="2"/>`)(Math.min(226, Math.round(String(opts.caption).length * 7.85) + 26))}<text x="120" y="46" font-family="Space Mono, ui-monospace, monospace" font-size="13" text-anchor="middle" fill="#000">${String(opts.caption).replace(/[<&>]/g, ch => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;' }[ch]))}</text>` : '';
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${opts.width || W}" height="${opts.height || H}"><title>Shadow's eye: ${String(P.state).replace(/[<&>]/g, '')}</title><rect width="${W}" height="${H}" fill="${pal.bg}"/>${body}${cap}</svg>`;
@@ -654,7 +662,7 @@
           const d = new Uint8Array(st.an.fftSize); st.an.getByteTimeDomainData(d);
           let s = 0; for (let i = 0; i < d.length; i++) { const v = (d[i] - 128) / 128; s += v * v; }
           const rms = Math.sqrt(s / d.length); st.level = st.level * 0.7 + Math.min(1, rms * 6) * 0.3; eye.hear(st.level);
-          const w = st.wbuf || (st.wbuf = new Float32Array(256)); for (let i = 0; i < 256; i++) w[i] = (d[i * 2] - 128) / 128; eye.wave(w);   // a true waveform of the voice
+          const w = st.wbuf || (st.wbuf = new Float32Array(256)); let pk = 0; for (let i = 0; i < 256; i++) { w[i] = (d[i * 2] - 128) / 128; pk = Math.max(pk, Math.abs(w[i])); } st.pk = Math.max(pk, (st.pk || 0) * 0.9); const g = Math.min(10, 0.55 / Math.max(st.pk, 0.03)); if (pk < 0.03) eye.wave(null); else { for (let i = 0; i < 256; i++) w[i] *= g; eye.wave(w); }   /* v5.1.2: auto-gain; near silence = a breathing wave */   // a true waveform of the voice
           if (opts.micMode === 'always' && !st.speaking && ready) {      // hands-free only in 'always' mode
             if (st.level > opts.listenThreshold) { st.lastLoud = now; if (eye.state === 'idle' || eye.state === 'sleeping') eye.set(eye.state === 'sleeping' ? 'waking' : 'listening'); }
             else if (eye.state === 'listening' && !st.held && now - st.lastLoud > opts.quietMs) { eye.set('idle'); if (opts.onHeard) opts.onHeard(); }
@@ -1688,7 +1696,7 @@ SkyEye.add({"schema":"shadow-sky/1","brain":"r1","name":"Rabbit R1","root":129,"
 //   the notes he used flare and are named. Swipe down also offers 'Living Sky' as a look. Opt-in nudge on wake (Code v5, NUDGES=on).
 // Other settings: ?shadow=<mode key>  ?bg=<palette>  ?mode=light|dark (light = default: white glass eye, black pupil, white screen; dark = its inverse)  ?audio=0 (recording without sound)  ?look=glass|A..H
 (function () {
-  const VERSION = 'v5.1.1';                     // shown under the eye while asleep and for a moment after waking
+  const VERSION = 'v5.1.2';                     // shown under the eye while asleep and for a moment after waking
   const q = new URLSearchParams(location.search);
   const CFG = { mail: q.get('mail') || '', secret: q.get('ms') || '', talk: q.get('talk') === '1' ? true : q.get('talk') === '0' ? false : null, askMs: 25000, askMaxSec: 30, askMaxPhotos: 4, photoWaitMs: 20000, sttWaitMs: 7000,
                 recMaxMin: 30, recMaxPhotos: 20, recAudio: q.get('audio') !== '0', recSegMs: 45000 };
@@ -1727,7 +1735,7 @@ SkyEye.add({"schema":"shadow-sky/1","brain":"r1","name":"Rabbit R1","root":129,"
   const eye = ShadowEye.mount(document.getElementById('eye'), {
     bg: artOn() ? 'night' : ShadowEye.palettes.includes(q.get('bg')) ? q.get('bg') : MODES[mi].bg,
     mode: ENG[theme],
-    voice: ['scope', 'bars'].includes(q.get('voice')) ? q.get('voice') : undefined, state: 'sleeping' });
+    voice: ['scope', 'bars'].includes(q.get('voice')) ? q.get('voice') : q.get('voice') === 'lace' ? undefined : 'eq', state: 'sleeping' });   /* v5.1.2: bars while Shadow speaks */
   let pendingPhoto = null, pendingMode = -1, pendingTimer = 0, waitingWords = false, sttTimer = 0, camNote = '', busy = false, held = false, awake = false;
   const senses = ShadowSenses.attach(eye, { ready: false, micMode: 'hold', onPhoto: b => { const f = senses._onPhoto; senses._onPhoto = null; if (f) f(b); },
     onError: (what, e) => { if (what === 'camera') camNote = 'camera error: ' + ((e && (e.name || e.message)) || 'unknown'); } });
@@ -1969,7 +1977,7 @@ SkyEye.add({"schema":"shadow-sky/1","brain":"r1","name":"Rabbit R1","root":129,"
   // v4.6 hardening (audit 14 Dec): sound kept if the page is hidden, a photo taken just before stop is waited for,
   // speech segments have a watchdog, stray timers are cleared, a late microphone never reopens after stop.
   let rec = { on: false };
-  const recLine = () => { const s = Math.round((Date.now() - rec.t0) / 1000); return '● rec ' + Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2) + (rec.photos.length ? ' · ' + rec.photos.length + ' photo' + (rec.photos.length > 1 ? 's' : '') : '') + (s > CFG.askMaxSec ? ' · team task' : s < 6 && !rec.photos.length ? ' · hold to stop' : ''); };
+  const recLine = () => { const s = Math.round((Date.now() - rec.t0) / 1000); return '● ' + Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2) + (rec.photos.length ? ' · ' + rec.photos.length + ' pic' + (rec.photos.length > 1 ? 's' : '') : '') + (s > CFG.askMaxSec ? ' · team task' : ''); };   /* v5.1.2: short, so the pill leaves the voice ring clear */
   const lockScreen = R => { try { navigator.wakeLock && navigator.wakeLock.request('screen').then(l => { R.wakeLock = l; }, () => {}); } catch (e) {} };
   function startRecorder(R) {
     const s = senses.stream; if (!s || !CFG.recAudio || !window.MediaRecorder) return;
